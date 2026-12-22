@@ -6,14 +6,16 @@
     <title>Trang web đầu tiên của tôi</title>
     <style>
         h1 {
-            display: flex;
-            align-items: center;
-            gap: 12px;
+            display: flex;                /* logo và chữ cùng một hàng */
+            justify-content: flex-start;  /* dồn về bên trái */
+            align-items: center;          /* căn giữa theo chiều dọc */
+            gap: 8px;                     /* khoảng cách logo - chữ */
+            margin: 10px 0;
         }
 
         .logo {
-            width: 50px;
-            height: 50px;
+            width: 60px;
+            height: 60px;
             object-fit: contain;
         }
     </style>
