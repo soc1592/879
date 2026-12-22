@@ -3,6 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+<<<<<<< HEAD
     <title>Trang web đầu tiên của tôi</title>
     <style>
         h1 {
@@ -19,36 +20,57 @@
             object-fit: contain;
         }
     </style>
+=======
+    <title>Sóc Bay</title>
+    <link rel="icon" href="soc.png">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link href="https://fonts.googleapis.com/css2?family=Lora:ital,wght@0,400;0,600;1,400&family=Playfair+Display:wght@700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="style.css">
+>>>>>>> fde704a971e0994f2cc429ddb74cbf60b95f2b6e
 </head>
 <body>
     <header>
-        <h1>
-            <img src="soc.png" alt="Logo của 879" class="logo">
-            Xin chào, mình là 879
-        </h1>
+        <a href="#" class="brand">
+            <img src="soc.png" alt="Logo Sóc Bay">
+            <span>Sóc Bay</span>
+        </a>
         <nav>
-            <ul>
-                <li><a href="#gioi-thieu">Giới thiệu</a></li>
-                <li><a href="#so-thich">Sở thích</a></li>
-                <li><a href="#lien-he">Liên hệ</a></li>
-            </ul>
+            <a href="#gioi-thieu">Giới thiệu</a>
+            <a href="#hanh-trinh">Hành trình</a>
+            <a href="#lien-he">Liên hệ</a>
         </nav>
     </header>
 
     <main>
-        <section id="gioi-thieu">
-            <h2>Giới thiệu bản thân</h2>
-            <p>Đây là trang web đầu tiên mình tự tạo và đưa lên mạng miễn phí bằng GitHub Pages.</p>
+        <div class="hero">
+            <img src="soc.png" alt="Chú sóc đại diện của Sóc Bay">
+            <h1>Xin chào, mình là Sóc Bay</h1>
+            <p>Bắt đầu từ con số 0, mỗi ngày học thêm một chút.</p>
+        </div>
+
+        <section id="gioi-thieu" class="card">
+            <h2>Giới thiệu</h2>
+            <p>Mình đang tìm hiểu về GitHub và những thứ liên quan. Mọi thứ với mình đều bắt đầu từ con số 0, và trang web này là thành quả đầu tiên.</p>
         </section>
 
-        <section id="so-thich">
-            <h2>Sở thích &amp; Mục tiêu</h2>
-            <p>Mình đang tìm hiểu về Git, GitHub và lập trình web cơ bản.</p>
+        <section id="hanh-trinh" class="card">
+            <h2>Hành trình học tập</h2>
+            <ul>
+                <li>Tạo trang web đầu tiên bằng HTML</li>
+                <li>Đưa trang web lên mạng với GitHub Pages</li>
+                <li>Làm đẹp trang web bằng CSS</li>
+            </ul>
+        </section>
+
+        <section id="lien-he" class="card">
+            <h2>Liên hệ</h2>
+            <p>Bạn bè và khách hàng có thể gửi thư cho mình:</p>
+            <a class="button" href="mailto:879@gmail.com">879@gmail.com</a>
         </section>
     </main>
 
-    <footer id="lien-he">
-        <p>&copy; 2026 <strong><em>879</em></strong> | Email: 879@gmail.com</p>
+    <footer>
+        <p>&copy; 2026 Sóc Bay</p>
     </footer>
 </body>
 </html>
