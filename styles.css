@@ -1,0 +1,132 @@
+:root {
+    --nen: #f4ead5;
+    --giay: #fbf5e6;
+    --nau: #5a3a1e;
+    --vang-nau: #b07d2b;
+    --chu: #3e2c1c;
+}
+
+* {
+    box-sizing: border-box;
+}
+
+html {
+    scroll-behavior: smooth;
+}
+
+body {
+    margin: 0;
+    background: var(--nen);
+    color: var(--chu);
+    font-family: "Lora", Georgia, serif;
+    line-height: 1.7;
+}
+
+h1, h2, .brand {
+    font-family: "Playfair Display", Georgia, serif;
+}
+
+header {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    padding: 12px 24px;
+    background: var(--nau);
+    border-bottom: 5px double var(--vang-nau);
+}
+
+.brand {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 1.5rem;
+    color: var(--giay);
+    text-decoration: none;
+}
+
+.brand img {
+    width: 48px;
+    height: 48px;
+    object-fit: cover;
+    border-radius: 50%;
+}
+
+nav {
+    display: flex;
+    gap: 20px;
+}
+
+nav a {
+    color: var(--giay);
+    text-decoration: none;
+}
+
+nav a:hover {
+    color: #e5b85c;
+}
+
+main {
+    max-width: 760px;
+    margin: 0 auto;
+    padding: 24px 16px;
+}
+
+.hero {
+    text-align: center;
+    padding: 24px 0;
+}
+
+.hero img {
+    width: 160px;
+    height: 160px;
+    object-fit: cover;
+    border-radius: 50%;
+    border: 6px double var(--vang-nau);
+    background: var(--giay);
+}
+
+.hero h1 {
+    color: var(--nau);
+    margin-bottom: 0;
+}
+
+.hero p {
+    font-style: italic;
+}
+
+.card {
+    background: var(--giay);
+    border: 1px solid var(--vang-nau);
+    outline: 1px solid var(--vang-nau);
+    outline-offset: -8px;
+    padding: 24px 32px;
+    margin-bottom: 24px;
+    box-shadow: 4px 4px 0 rgba(90, 58, 30, 0.2);
+}
+
+.card h2 {
+    margin-top: 0;
+    color: var(--vang-nau);
+}
+
+.button {
+    display: inline-block;
+    padding: 8px 20px;
+    background: var(--nau);
+    color: var(--giay);
+    text-decoration: none;
+    border-radius: 4px;
+}
+
+.button:hover {
+    background: var(--vang-nau);
+}
+
+footer {
+    text-align: center;
+    padding: 16px;
+    background: var(--nau);
+    color: var(--giay);
+}
