@@ -4,10 +4,26 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Trang web đầu tiên của tôi</title>
+    <style>
+        h1 {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+        }
+
+        .logo {
+            width: 50px;
+            height: 50px;
+            object-fit: contain;
+        }
+    </style>
 </head>
 <body>
     <header>
-        <h1>Xin chào, mình là 879</h1>
+        <h1>
+            <img src="soc.png" alt="Logo của 879" class="logo">
+            Xin chào, mình là 879
+        </h1>
         <nav>
             <ul>
                 <li><a href="#gioi-thieu">Giới thiệu</a></li>
@@ -30,7 +46,7 @@
     </main>
 
     <footer id="lien-he">
-        <p>&copy; 2026 ***879*** | Email: 879@gmail.com</p>
+        <p>&copy; 2026 <strong><em>879</em></strong> | Email: 879@gmail.com</p>
     </footer>
 </body>
 </html>
