@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Đăng nhập - Sóc Bay</title>
+    <link rel="stylesheet" href="style.css">
+    <script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
+    <style>
+        form { display: flex; flex-direction: column; gap: 12px; }
+        input, button { font: inherit; padding: 8px 12px; width: 100%; }
+        button { cursor: pointer; border: 0; }
+        [hidden] { display: none !important; }
+    </style>
+</head>
+<body>
+    <main>
+        <section class="card">
+            <h2>Tài khoản</h2>
+            <form id="form">
+                <label>Tên đăng nhập hoặc email <input name="account" required autocomplete="username"></label>
+                <label>Mật khẩu <input name="password" type="password" required autocomplete="current-password"></label>
+                <div class="cf-turnstile" data-sitekey="DÁN-SITE-KEY"></div>
+                <button class="button">Đăng nhập</button>
+                <a href="dang-ky.html">Chưa có tài khoản? Đăng ký</a>
+            </form>
+            <div id="da-dang-nhap" hidden>
+                <p>Xin chào, <strong id="ten"></strong>!</p>
+                <button id="dang-xuat" class="button">Đăng xuất</button>
+            </div>
+            <p id="ket-qua"></p>
+            <a href="index.html">Về trang chủ</a>
+        </section>
+    </main>
+    <script>
+        const form = document.getElementById("form");
+        const box = document.getElementById("da-dang-nhap");
+        const ketQua = document.getElementById("ket-qua");
+
+        function hienThi(username) {
+            form.hidden = Boolean(username);
+            box.hidden = !username;
+            document.getElementById("ten").textContent = username ?? "";
+        }
+
+        fetch("/api/toi")
+            .then(async (res) => { if (res.ok) hienThi((await res.json()).username); });
+
+        form.addEventListener("submit", async (e) => {
+            e.preventDefault();
+            ketQua.textContent = "Đang xử lý...";
+            try {
+                const res = await fetch("/api/dang-nhap", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify(Object.fromEntries(new FormData(form)))
+                });
+                const data = await res.json();
+                ketQua.textContent = data.message;
+                if (res.ok) { form.reset(); hienThi(data.username); }
+            } catch {
+                ketQua.textContent = "Không gửi được, vui lòng thử lại.";
+            }
+            window.turnstile?.reset();
+        });
+
+        document.getElementById("dang-xuat").addEventListener("click", async () => {
+            const res = await fetch("/api/dang-xuat", { method: "POST" });
+            ketQua.textContent = (await res.json()).message;
+            if (res.ok) { hienThi(null); window.turnstile?.reset(); }
+        });
+    </script>
+</body>
+</html>
