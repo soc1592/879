@@ -20,7 +20,7 @@
             <a href="#hanh-trinh">Hành trình</a>
             <a href="#lien-he">Liên hệ</a>
             <a href="dang-ky.html">Đăng ký</a>
-		<a href="dang-nhap.html">Đăng nhập</a>
+	    <a href="dang-nhap.html" id="tai-khoan">Đăng nhập</a>
         </nav>
     </header>
 
@@ -56,5 +56,15 @@
 	<a href="quyen-rieng-tu.html" style="color: inherit">Quyền riêng tư</a>
         <p>&copy; 2026 Sóc Bay</p>
     </footer>
+<script>
+    fetch("/api/toi")
+        .then((res) => res.ok ? res.json() : null)
+        .then((data) => {
+            if (data) {
+                document.getElementById("tai-khoan").textContent = "Xin chào, " + data.username;
+            }
+        })
+        .catch(() => {});   // lỗi mạng thì giữ nguyên chữ "Đăng nhập"
+</script>
 </body>
 </html>
