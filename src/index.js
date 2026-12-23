@@ -250,25 +250,26 @@ async function login(request, env, ctx) {
 
   const account = String(body.account ?? "").trim().toLowerCase();
   const password = String(body.password ?? "");
-  // Cùng một thông báo cho mọi trường hợp, để không lộ tài khoản có tồn tại hay không
-  const wrong = () => json(
-    `Sai tài khoản hoặc mật khẩu. Nhập sai ${MAX_ATTEMPTS} lần sẽ bị tạm khóa 15 phút.`, 401);
-  const fakeCheck = async () => {
-    await hashPassword(password, new Uint8Array(16), ITERATIONS);
-    return wrong();
-  };
+  const wrong = () => json("Sai tài khoản hoặc mật khẩu", 401);
   if (!account || !password || password.length > 128) return wrong();
 
   const user = await env.DB.prepare(
-    "SELECT id, username, email, verified, password_hash, salt, iterations FROM users WHERE username = ? OR email = ?"
+    "SELECT id, username, email, verified, password_hash, salt, iterations, locked_until FROM users WHERE username = ? OR email = ?"
   ).bind(account, account).first();
-  if (!user) return fakeCheck();
+
+  if (!user) {
+    await hashPassword(password, new Uint8Array(16), ITERATIONS);
+    return wrong();
+  }
+
+  const locked = (seconds) => json(
+    `Tài khoản đang tạm khóa. Thử lại sau ${Math.max(1, Math.ceil(seconds / 60))} phút hoặc dùng Quên mật khẩu.`, 423);
 
   // Đếm lượt thử trước khi kiểm tra; không trả về dòng nào nghĩa là đang bị khóa
   const attempt = await env.DB.prepare(
     "UPDATE users SET failed_attempts = failed_attempts + 1 WHERE id = ? AND locked_until <= ? RETURNING failed_attempts"
   ).bind(user.id, now()).first();
-  if (!attempt) return fakeCheck();
+  if (!attempt) return locked(user.locked_until - now());
 
   const lock = () => env.DB.prepare(
     "UPDATE users SET failed_attempts = 0, locked_until = ? WHERE id = ?"
@@ -276,15 +277,17 @@ async function login(request, env, ctx) {
 
   if (attempt.failed_attempts > MAX_ATTEMPTS) {
     await lock();
-    return fakeCheck();
+    return locked(LOCK_SECONDS);
   }
 
   if (!(await checkPassword(password, user))) {
-    if (attempt.failed_attempts >= MAX_ATTEMPTS) {
-      await lock();
-      ctx.waitUntil(sendLockNotice(request, env, user));
-    }
-    return wrong();
+    const remaining = MAX_ATTEMPTS - attempt.failed_attempts;
+    if (remaining > 0)
+      return json(`Sai mật khẩu. Bạn còn ${remaining} lần thử.`, 401);
+
+    await lock();
+    ctx.waitUntil(sendLockNotice(request, env, user));
+    return locked(LOCK_SECONDS);
   }
 
   // Đúng mật khẩu thì đếm lại từ đầu
