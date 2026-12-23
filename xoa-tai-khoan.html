@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Xóa tài khoản - Sóc Bay</title>
+    <link rel="stylesheet" href="style.css">
+    <style>
+        form { display: flex; flex-direction: column; gap: 12px; }
+        input, button { font: inherit; padding: 8px 12px; width: 100%; }
+        button { cursor: pointer; border: 0; }
+    </style>
+</head>
+<body>
+    <main>
+        <section class="card">
+            <h2>Xóa tài khoản</h2>
+            <p>Bạn cần đăng nhập trước. Sau khi xóa, bạn không thể tự khôi phục.</p>
+            <form id="form">
+                <label>Nhập mật khẩu để xác nhận <input name="password" type="password" required autocomplete="current-password"></label>
+                <button class="button">Xóa tài khoản của tôi</button>
+            </form>
+            <p id="ket-qua"></p>
+            <a href="dang-nhap.html">Quay lại</a>
+        </section>
+    </main>
+    <script>
+        const form = document.getElementById("form");
+        const ketQua = document.getElementById("ket-qua");
+
+        form.addEventListener("submit", async (e) => {
+            e.preventDefault();
+            if (!confirm("Bạn chắc chắn muốn xóa tài khoản?")) return;
+            try {
+                const res = await fetch("/api/xoa-tai-khoan", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify(Object.fromEntries(new FormData(form)))
+                });
+                ketQua.textContent = (await res.json()).message;
+                if (res.ok) form.reset();
+            } catch {
+                ketQua.textContent = "Không gửi được, vui lòng thử lại.";
+            }
+        });
+    </script>
+</body>
+</html>
