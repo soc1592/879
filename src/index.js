@@ -2,8 +2,11 @@ const ITERATIONS = 100000;
 const SESSION_SECONDS = 7 * 24 * 60 * 60;
 const VERIFY_SECONDS = 24 * 60 * 60;
 const RESET_SECONDS = 30 * 60;
-const MAX_ATTEMPTS = 5;
+const MAX_ATTEMPTS = 5;               // sai bao nhiêu lần thì khóa tài khoản
 const LOCK_SECONDS = 15 * 60;
+const MAX_IP_FAILS = 20;              // sai bao nhiêu lần thì chặn IP
+const IP_WINDOW_SECONDS = 24 * 60 * 60;
+const IP_BLOCK_SECONDS = 24 * 60 * 60;
 const COOKIE = "__Host-session";
 
 const json = (message, status, extra = {}) =>
@@ -56,10 +59,44 @@ async function isHuman(token, ip, env) {
   return data.success === true;
 }
 
+// Trả về phản hồi báo chặn nếu IP đang bị chặn, ngược lại trả về null
+async function blockedResponse(env, ip) {
+  const row = await env.DB.prepare(
+    "SELECT blocked_until FROM ip_fails WHERE ip = ? AND blocked_until > ?"
+  ).bind(ip, now()).first();
+  if (!row) return null;
+  const hours = Math.max(1, Math.ceil((row.blocked_until - now()) / 3600));
+  return json(`Mạng của bạn bị tạm chặn do nhập sai quá nhiều. Thử lại sau khoảng ${hours} giờ.`, 403);
+}
+
+async function recordIpFail(env, ip) {
+  const time = now();
+  const windowStart = time - IP_WINDOW_SECONDS;
+
+  // Dọn dữ liệu cũ
+  await env.DB.prepare("DELETE FROM ip_fails WHERE window_start <= ? AND blocked_until <= ?")
+    .bind(windowStart, time).run();
+
+  const row = await env.DB.prepare(
+    `INSERT INTO ip_fails (ip, fails, window_start) VALUES (?, 1, ?)
+     ON CONFLICT(ip) DO UPDATE SET fails = fails + 1
+     RETURNING fails`
+  ).bind(ip, time).first();
+
+  if (row.fails >= MAX_IP_FAILS) {
+    await env.DB.prepare(
+      "UPDATE ip_fails SET fails = 0, window_start = ?, blocked_until = ? WHERE ip = ?"
+    ).bind(time, time + IP_BLOCK_SECONDS, ip).run();
+  }
+}
+
 async function guard(request, env, limiter) {
   const ip = clientIp(request);
   const { success } = await limiter.limit({ key: ip });
   if (!success) return { error: json("Bạn thử quá nhiều lần, hãy đợi 1 phút", 429) };
+
+  const blocked = await blockedResponse(env, ip);
+  if (blocked) return { error: blocked };
 
   const body = await readBody(request);
   if (!body) return { error: json("Dữ liệu không hợp lệ", 400) };
@@ -218,8 +255,12 @@ async function forgotPassword(request, env, ctx) {
 
 async function resetPassword(request, env) {
   if (!sameOrigin(request)) return json("Yêu cầu không hợp lệ", 403);
-  const { success } = await env.LOGIN_LIMITER.limit({ key: clientIp(request) });
+  const ip = clientIp(request);
+  const { success } = await env.LOGIN_LIMITER.limit({ key: ip });
   if (!success) return json("Bạn thử quá nhiều lần, hãy đợi 1 phút", 429);
+
+  const blocked = await blockedResponse(env, ip);
+  if (blocked) return blocked;
 
   const body = await readBody(request);
   const newPassword = String(body?.newPassword ?? "");
@@ -244,10 +285,7 @@ async function resetPassword(request, env) {
   return json("Đặt lại mật khẩu thành công!", 200);
 }
 
-async function login(request, env, ctx) {
-  const { body, error } = await guard(request, env, env.LOGIN_LIMITER);
-  if (error) return error;
-
+async function attemptLogin(request, env, ctx, body) {
   const account = String(body.account ?? "").trim().toLowerCase();
   const password = String(body.password ?? "");
   const wrong = () => json("Sai tài khoản hoặc mật khẩu", 401);
@@ -310,6 +348,17 @@ async function login(request, env, ctx) {
 
   const res = json("Đăng nhập thành công!", 200, { username: user.username });
   res.headers.set("Set-Cookie", cookie(token, SESSION_SECONDS));
+  return res;
+}
+
+async function login(request, env, ctx) {
+  const { body, error } = await guard(request, env, env.LOGIN_LIMITER);
+  if (error) return error;
+
+  const res = await attemptLogin(request, env, ctx, body);
+  // 401: sai tài khoản/mật khẩu, 423: cố đăng nhập vào tài khoản đang khóa
+  if (res.status === 401 || res.status === 423)
+    await recordIpFail(env, clientIp(request));
   return res;
 }
 
