@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Đăng ký - Sóc Bay</title>
+    <link rel="stylesheet" href="style.css">
+    <style>
+        form { display: flex; flex-direction: column; gap: 12px; }
+        input, button { font: inherit; padding: 8px 12px; width: 100%; }
+        button { cursor: pointer; border: 0; }
+    </style>
+</head>
+<body>
+    <main>
+        <section class="card">
+            <h2>Đăng ký tài khoản</h2>
+            <form id="form">
+                <label>Tên đăng nhập <input name="username" required minlength="3" maxlength="20"></label>
+                <label>Email <input name="email" type="email" required></label>
+                <label>Mật khẩu <input name="password" type="password" required minlength="8" maxlength="128"></label>
+                <button class="button">Đăng ký</button>
+            </form>
+            <p id="ket-qua"></p>
+            <a href="index.html">Về trang chủ</a>
+        </section>
+    </main>
+    <script>
+        const form = document.getElementById("form");
+        const ketQua = document.getElementById("ket-qua");
+
+        form.addEventListener("submit", async (e) => {
+            e.preventDefault();
+            ketQua.textContent = "Đang xử lý...";
+            try {
+                const res = await fetch("/api/dang-ky", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify(Object.fromEntries(new FormData(form)))
+                });
+                const data = await res.json();
+                ketQua.textContent = data.message;
+                if (res.ok) form.reset();
+            } catch {
+                ketQua.textContent = "Không gửi được, vui lòng thử lại.";
+            }
+        });
+    </script>
+</body>
+</html>
