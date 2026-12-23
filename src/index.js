@@ -91,7 +91,7 @@ async function sendMail(env, to, subject, html) {
 }
 
 // table chỉ nhận "verifications" hoặc "resets" (do code truyền vào)
-async function sendLink(request, env, { table, userId, email, ttl, path, subject, text }) {
+async function sendLink(request, env, { table, userId, username, email, ttl, path, subject, text }) {
   const token = newToken();
   const tokenHash = await sha256(token);
   await env.DB.batch([
@@ -101,18 +101,22 @@ async function sendLink(request, env, { table, userId, email, ttl, path, subject
       .bind(tokenHash, userId, now() + ttl)
   ]);
 
+  // username chỉ gồm a-z, 0-9, _ (đã kiểm tra lúc đăng ký) nên chèn vào HTML được
   const link = `${new URL(request.url).origin}/${path}#${token}`;
-  const sent = await sendMail(env, email, subject,
-    `<p>Chào bạn,</p><p><a href="${link}">${text}</a></p><p>Nếu bạn không yêu cầu, hãy bỏ qua thư này.</p>`);
+  const sent = await sendMail(env, email, `${subject} - ${username}`,
+    `<p>Chào <strong>${username}</strong>,</p>
+     <p>Tài khoản: <strong>${username}</strong></p>
+     <p><a href="${link}">${text}</a></p>
+     <p>Nếu bạn không yêu cầu, hãy bỏ qua thư này.</p>`);
 
   if (!sent)
     await env.DB.prepare(`DELETE FROM ${table} WHERE token_hash = ?`).bind(tokenHash).run();
   return sent;
 }
 
-const sendVerification = (request, env, userId, email) =>
+const sendVerification = (request, env, userId, username, email) =>
   sendLink(request, env, {
-    table: "verifications", userId, email, ttl: VERIFY_SECONDS, path: "xac-minh",
+    table: "verifications", userId, username, email, ttl: VERIFY_SECONDS, path: "xac-minh",
     subject: "Xác minh tài khoản Sóc Bay",
     text: "Bấm vào đây để xác minh tài khoản (hết hạn sau 24 giờ)"
   });
@@ -158,7 +162,7 @@ async function register(request, env) {
     return json("Lỗi máy chủ, vui lòng thử lại", 500);
   }
 
-  const sent = await sendVerification(request, env, userId, email);
+  const sent = await sendVerification(request, env, userId, username, email);
   return json(sent
     ? "Đăng ký thành công! Hãy mở email để xác minh (xem cả mục Spam)."
     : "Đã tạo tài khoản nhưng chưa gửi được email. Hãy đăng nhập để gửi lại.", 201);
@@ -187,14 +191,14 @@ async function forgotPassword(request, env, ctx) {
   if (error) return error;
 
   const email = String(body.email ?? "").trim().toLowerCase();
-  const user = await env.DB.prepare("SELECT id, email FROM users WHERE email = ?")
+  const user = await env.DB.prepare("SELECT id, username, email FROM users WHERE email = ?")
     .bind(email).first();
 
   if (user && !(await sentRecently(env, "resets", user.id, RESET_SECONDS))) {
     // Gửi nền để thời gian phản hồi không tiết lộ email có tồn tại hay không
     ctx.waitUntil(sendLink(request, env, {
-      table: "resets", userId: user.id, email: user.email, ttl: RESET_SECONDS,
-      path: "dat-lai-mat-khau",
+      table: "resets", userId: user.id, username: user.username, email: user.email,
+      ttl: RESET_SECONDS, path: "dat-lai-mat-khau",
       subject: "Đặt lại mật khẩu Sóc Bay",
       text: "Bấm vào đây để đặt lại mật khẩu (hết hạn sau 30 phút)"
     }));
@@ -252,7 +256,7 @@ async function login(request, env) {
 
   if (!user.verified) {
     const recent = await sentRecently(env, "verifications", user.id, VERIFY_SECONDS);
-    if (!recent && !(await sendVerification(request, env, user.id, user.email)))
+    if (!recent && !(await sendVerification(request, env, user.id, user.username, user.email)))
       return json("Chưa gửi được email xác minh, vui lòng thử lại sau", 502);
     return json("Email chưa được xác minh. Hãy kiểm tra hộp thư và mục Spam.", 403);
   }
