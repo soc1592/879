@@ -13,7 +13,21 @@ async function hashPassword(password, salt) {
   );
 }
 
+async function isHuman(token, ip, env) {
+  const res = await fetch("https://challenges.cloudflare.com/turnstile/v0/siteverify", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ secret: env.TURNSTILE_SECRET, response: token, remoteip: ip })
+  });
+  const data = await res.json();
+  return data.success === true;
+}
+
 async function register(request, env) {
+  const ip = request.headers.get("CF-Connecting-IP") ?? "unknown";
+  const { success } = await env.REGISTER_LIMITER.limit({ key: ip });
+  if (!success) return json("Bạn thử quá nhiều lần, hãy đợi 1 phút", 429);
+
   let body;
   try {
     body = await request.json();
@@ -31,6 +45,9 @@ async function register(request, env) {
     return json("Email không hợp lệ", 400);
   if (password.length < 8 || password.length > 128)
     return json("Mật khẩu phải từ 8 đến 128 ký tự", 400);
+
+  if (!(await isHuman(String(body?.["cf-turnstile-response"] ?? ""), ip, env)))
+    return json("Xác minh không thành công, vui lòng thử lại", 403);
 
   const salt = crypto.getRandomValues(new Uint8Array(16));
   const hash = await hashPassword(password, salt);

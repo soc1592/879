@@ -7,7 +7,14 @@
     {
       "binding": "DB",
       "database_name": "soc-bay-db",
-      "database_id": "510ce70a-e61d-4aa2-bbbc-e03599b78cd3"
+      "database_id": "DÁN-DATABASE-ID"
+    }
+  ],
+  "ratelimits": [
+    {
+      "name": "REGISTER_LIMITER",
+      "namespace_id": "1001",
+      "simple": { "limit": 5, "period": 60 }
     }
   ]
 }
