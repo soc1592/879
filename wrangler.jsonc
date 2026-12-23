@@ -1,6 +1,13 @@
 {
-  "name": "soc-bay",
+  "name": "879",
   "main": "src/index.js",
   "compatibility_date": "2026-12-01",
-  "assets": { "directory": "." }
+  "assets": { "directory": "." },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "soc-bay-db",
+      "database_id": "DÁN-DATABASE-ID-VÀO-ĐÂY"
+    }
+  ]
 }
