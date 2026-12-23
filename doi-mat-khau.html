@@ -54,3 +54,14 @@
                 }
 
                 form.reset();
+                ketQua.textContent = "Đổi mật khẩu thành công! Sẽ về trang đăng nhập sau 3 giây...";
+                await fetch("/api/dang-xuat", { method: "POST" });
+                setTimeout(() => location.replace("dang-nhap.html"), 3000);
+            } catch {
+                ketQua.textContent = "Có lỗi mạng, vui lòng thử đăng nhập lại để kiểm tra.";
+                nut.disabled = false;
+            }
+        });
+    </script>
+</body>
+</html>
