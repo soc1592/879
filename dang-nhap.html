@@ -11,7 +11,7 @@
         input, button { font: inherit; padding: 8px 12px; width: 100%; }
         button { cursor: pointer; border: 0; }
         .lien-ket { display: flex; flex-wrap: wrap; gap: 12px 48px; margin-top: 24px; }
-        .ben-phai { margin-left: auto; }   /* đẩy sang sát bên phải */
+        .ben-phai { margin-left: auto; }
         [hidden] { display: none !important; }
     </style>
 </head>
@@ -20,11 +20,12 @@
         <section class="card">
             <h2>Tài khoản</h2>
 
-            <form id="form">
+            <form id="form" method="post">
                 <label>Tên đăng nhập hoặc email <input name="account" required autocomplete="username"></label>
                 <label>Mật khẩu <input name="password" type="password" required autocomplete="current-password"></label>
                 <div class="cf-turnstile" data-sitekey="0x4AAAAAAG9TdCxqGklPZ2E0"></div>
                 <button class="button">Đăng nhập</button>
+                <a href="quen-mat-khau.html">Quên mật khẩu?</a>
                 <a href="dang-ky.html">Chưa có tài khoản? Đăng ký</a>
             </form>
 

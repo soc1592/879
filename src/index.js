@@ -1,6 +1,7 @@
 const ITERATIONS = 100000;
 const SESSION_SECONDS = 7 * 24 * 60 * 60;
 const VERIFY_SECONDS = 24 * 60 * 60;
+const RESET_SECONDS = 30 * 60;
 const COOKIE = "__Host-session";
 
 const json = (message, status, extra = {}) =>
@@ -75,39 +76,51 @@ async function currentUser(request, env) {
   ).bind(await sha256(token), now()).first();
 }
 
-// Gửi email chứa liên kết xác minh, trả về true nếu thành công
-async function sendVerification(request, env, userId, email) {
-  const token = newToken();
-  const tokenHash = await sha256(token);
-  await env.DB.batch([
-    env.DB.prepare("DELETE FROM verifications WHERE user_id = ? OR expires_at < ?")
-      .bind(userId, now()),
-    env.DB.prepare("INSERT INTO verifications (token_hash, user_id, expires_at) VALUES (?, ?, ?)")
-      .bind(tokenHash, userId, now() + VERIFY_SECONDS)
-  ]);
-
-  const link = `${new URL(request.url).origin}/xac-minh#${token}`;
-  let sent = false;
+async function sendMail(env, to, subject, html) {
   try {
     const res = await fetch(env.MAIL_URL, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        secret: env.MAIL_SECRET,
-        to: email,
-        subject: "Xác minh tài khoản Sóc Bay",
-        html: `<p>Chào bạn,</p><p><a href="${link}">Bấm vào đây để xác minh tài khoản</a> (hết hạn sau 24 giờ).</p><p>Nếu bạn không đăng ký, hãy bỏ qua thư này.</p>`
-      })
+      body: JSON.stringify({ secret: env.MAIL_SECRET, to, subject, html })
     });
-    sent = (await res.json()).ok === true;
+    return (await res.json()).ok === true;
   } catch (error) {
     console.log("Gửi mail lỗi:", String(error));
+    return false;
   }
+}
+
+// table chỉ nhận "verifications" hoặc "resets" (do code truyền vào)
+async function sendLink(request, env, { table, userId, email, ttl, path, subject, text }) {
+  const token = newToken();
+  const tokenHash = await sha256(token);
+  await env.DB.batch([
+    env.DB.prepare(`DELETE FROM ${table} WHERE user_id = ? OR expires_at < ?`)
+      .bind(userId, now()),
+    env.DB.prepare(`INSERT INTO ${table} (token_hash, user_id, expires_at) VALUES (?, ?, ?)`)
+      .bind(tokenHash, userId, now() + ttl)
+  ]);
+
+  const link = `${new URL(request.url).origin}/${path}#${token}`;
+  const sent = await sendMail(env, email, subject,
+    `<p>Chào bạn,</p><p><a href="${link}">${text}</a></p><p>Nếu bạn không yêu cầu, hãy bỏ qua thư này.</p>`);
 
   if (!sent)
-    await env.DB.prepare("DELETE FROM verifications WHERE token_hash = ?").bind(tokenHash).run();
+    await env.DB.prepare(`DELETE FROM ${table} WHERE token_hash = ?`).bind(tokenHash).run();
   return sent;
 }
+
+const sendVerification = (request, env, userId, email) =>
+  sendLink(request, env, {
+    table: "verifications", userId, email, ttl: VERIFY_SECONDS, path: "xac-minh",
+    subject: "Xác minh tài khoản Sóc Bay",
+    text: "Bấm vào đây để xác minh tài khoản (hết hạn sau 24 giờ)"
+  });
+
+// Đã có liên kết được gửi trong 5 phút gần đây chưa
+const sentRecently = (env, table, userId, ttl) =>
+  env.DB.prepare(`SELECT 1 FROM ${table} WHERE user_id = ? AND expires_at > ?`)
+    .bind(userId, now() + ttl - 300).first();
 
 async function register(request, env) {
   const { body, error } = await guard(request, env, env.REGISTER_LIMITER);
@@ -157,10 +170,9 @@ async function verifyEmail(request, env) {
   if (!success) return json("Bạn thử quá nhiều lần, hãy đợi 1 phút", 429);
 
   const body = await readBody(request);
-  const tokenHash = await sha256(String(body?.token ?? ""));
   const row = await env.DB.prepare(
     "SELECT user_id FROM verifications WHERE token_hash = ? AND expires_at > ?"
-  ).bind(tokenHash, now()).first();
+  ).bind(await sha256(String(body?.token ?? "")), now()).first();
   if (!row) return json("Liên kết không hợp lệ hoặc đã hết hạn", 400);
 
   await env.DB.batch([
@@ -168,6 +180,55 @@ async function verifyEmail(request, env) {
     env.DB.prepare("DELETE FROM verifications WHERE user_id = ?").bind(row.user_id)
   ]);
   return json("Xác minh thành công! Bạn có thể đăng nhập.", 200);
+}
+
+async function forgotPassword(request, env, ctx) {
+  const { body, error } = await guard(request, env, env.LOGIN_LIMITER);
+  if (error) return error;
+
+  const email = String(body.email ?? "").trim().toLowerCase();
+  const user = await env.DB.prepare("SELECT id, email FROM users WHERE email = ?")
+    .bind(email).first();
+
+  if (user && !(await sentRecently(env, "resets", user.id, RESET_SECONDS))) {
+    // Gửi nền để thời gian phản hồi không tiết lộ email có tồn tại hay không
+    ctx.waitUntil(sendLink(request, env, {
+      table: "resets", userId: user.id, email: user.email, ttl: RESET_SECONDS,
+      path: "dat-lai-mat-khau",
+      subject: "Đặt lại mật khẩu Sóc Bay",
+      text: "Bấm vào đây để đặt lại mật khẩu (hết hạn sau 30 phút)"
+    }));
+  }
+
+  return json("Nếu email này đã đăng ký, bạn sẽ nhận được thư (xem cả mục Spam).", 200);
+}
+
+async function resetPassword(request, env) {
+  if (!sameOrigin(request)) return json("Yêu cầu không hợp lệ", 403);
+  const { success } = await env.LOGIN_LIMITER.limit({ key: clientIp(request) });
+  if (!success) return json("Bạn thử quá nhiều lần, hãy đợi 1 phút", 429);
+
+  const body = await readBody(request);
+  const newPassword = String(body?.newPassword ?? "");
+  if (newPassword.length < 8 || newPassword.length > 128)
+    return json("Mật khẩu phải từ 8 đến 128 ký tự", 400);
+
+  // Xóa và lấy token trong một lệnh, nên mỗi liên kết chỉ dùng được một lần
+  const row = await env.DB.prepare(
+    "DELETE FROM resets WHERE token_hash = ? AND expires_at > ? RETURNING user_id"
+  ).bind(await sha256(String(body?.token ?? "")), now()).first();
+  if (!row) return json("Liên kết không hợp lệ hoặc đã hết hạn", 400);
+
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const hash = await hashPassword(newPassword, salt, ITERATIONS);
+
+  await env.DB.batch([
+    env.DB.prepare("UPDATE users SET password_hash = ?, salt = ?, iterations = ?, verified = 1 WHERE id = ?")
+      .bind(toBase64(hash), toBase64(salt), ITERATIONS, row.user_id),
+    env.DB.prepare("DELETE FROM sessions WHERE user_id = ?").bind(row.user_id),
+    env.DB.prepare("DELETE FROM verifications WHERE user_id = ?").bind(row.user_id)
+  ]);
+  return json("Đặt lại mật khẩu thành công!", 200);
 }
 
 async function login(request, env) {
@@ -190,10 +251,7 @@ async function login(request, env) {
   if (!(await checkPassword(password, user))) return wrong();
 
   if (!user.verified) {
-    // Mỗi 5 phút chỉ gửi lại tối đa 1 email
-    const recent = await env.DB.prepare(
-      "SELECT 1 FROM verifications WHERE user_id = ? AND expires_at > ?"
-    ).bind(user.id, now() + VERIFY_SECONDS - 300).first();
+    const recent = await sentRecently(env, "verifications", user.id, VERIFY_SECONDS);
     if (!recent && !(await sendVerification(request, env, user.id, user.email)))
       return json("Chưa gửi được email xác minh, vui lòng thử lại sau", 502);
     return json("Email chưa được xác minh. Hãy kiểm tra hộp thư và mục Spam.", 403);
@@ -246,6 +304,7 @@ async function deleteAccount(request, env) {
   await env.DB.batch([
     env.DB.prepare("DELETE FROM sessions WHERE user_id = ?").bind(user.id),
     env.DB.prepare("DELETE FROM verifications WHERE user_id = ?").bind(user.id),
+    env.DB.prepare("DELETE FROM resets WHERE user_id = ?").bind(user.id),
     env.DB.prepare("DELETE FROM users WHERE id = ?").bind(user.id)
   ]);
 
@@ -280,6 +339,7 @@ async function changePassword(request, env) {
     env.DB.prepare("UPDATE users SET password_hash = ?, salt = ?, iterations = ? WHERE id = ?")
       .bind(toBase64(hash), toBase64(salt), ITERATIONS, user.id),
     env.DB.prepare("DELETE FROM sessions WHERE user_id = ?").bind(user.id),
+    env.DB.prepare("DELETE FROM resets WHERE user_id = ?").bind(user.id),
     env.DB.prepare("INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)")
       .bind(await sha256(token), user.id, now() + SESSION_SECONDS)
   ]);
@@ -292,6 +352,8 @@ async function changePassword(request, env) {
 const routes = {
   "POST /api/dang-ky": register,
   "POST /api/xac-minh": verifyEmail,
+  "POST /api/quen-mat-khau": forgotPassword,
+  "POST /api/dat-lai-mat-khau": resetPassword,
   "POST /api/dang-nhap": login,
   "POST /api/dang-xuat": logout,
   "POST /api/xoa-tai-khoan": deleteAccount,
@@ -300,8 +362,8 @@ const routes = {
 };
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const handler = routes[`${request.method} ${new URL(request.url).pathname}`];
-    return handler ? handler(request, env) : new Response("Không tìm thấy", { status: 404 });
+    return handler ? handler(request, env, ctx) : new Response("Không tìm thấy", { status: 404 });
   }
 };

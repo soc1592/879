@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Đặt lại mật khẩu - Sóc Bay</title>
+    <link rel="stylesheet" href="style.css">
+    <style>
+        form { display: flex; flex-direction: column; gap: 12px; }
+        input, button { font: inherit; padding: 8px 12px; width: 100%; }
+        button { cursor: pointer; border: 0; }
+    </style>
+</head>
+<body>
+    <main>
+        <section class="card">
+            <h2>Đặt lại mật khẩu</h2>
+            <form id="form" method="post">
+                <label>Mật khẩu mới <input name="newPassword" type="password" required minlength="8" maxlength="128" autocomplete="new-password"></label>
+                <label>Nhập lại mật khẩu mới <input name="confirmPassword" type="password" required autocomplete="new-password"></label>
+                <button class="button">Đặt lại mật khẩu</button>
+            </form>
+            <p id="ket-qua"></p>
+            <a href="dang-nhap.html">Đến trang đăng nhập</a>
+        </section>
+    </main>
+    <script>
+        const form = document.getElementById("form");
+        const nut = form.querySelector("button");
+        const ketQua = document.getElementById("ket-qua");
+        const token = location.hash.slice(1);
+
+        form.addEventListener("submit", async (e) => {
+            e.preventDefault();
+            const data = Object.fromEntries(new FormData(form));
+            if (data.newPassword !== data.confirmPassword) {
+                ketQua.textContent = "Hai lần nhập mật khẩu không khớp.";
+                return;
+            }
+            nut.disabled = true;
+            ketQua.textContent = "Đang xử lý...";
+            try {
+                const res = await fetch("/api/dat-lai-mat-khau", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ token, newPassword: data.newPassword })
+                });
+                ketQua.textContent = (await res.json()).message;
+                if (res.ok) {
+                    form.reset();
+                    ketQua.textContent += " Sẽ về trang đăng nhập sau 3 giây...";
+                    setTimeout(() => location.replace("dang-nhap.html"), 3000);
+                    return;
+                }
+            } catch {
+                ketQua.textContent = "Không gửi được, vui lòng thử lại.";
+            }
+            nut.disabled = false;
+        });
+    </script>
+</body>
+</html>
