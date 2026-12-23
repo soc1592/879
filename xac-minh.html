@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Xác minh email - Sóc Bay</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <main>
+        <section class="card">
+            <h2>Xác minh email</h2>
+            <button id="nut" class="button">Xác minh tài khoản</button>
+            <p id="ket-qua"></p>
+            <a href="dang-nhap.html">Đến trang đăng nhập</a>
+        </section>
+    </main>
+    <script>
+        const nut = document.getElementById("nut");
+        const ketQua = document.getElementById("ket-qua");
+
+        nut.addEventListener("click", async () => {
+            try {
+                const res = await fetch("/api/xac-minh", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ token: location.hash.slice(1) })
+                });
+                ketQua.textContent = (await res.json()).message;
+                if (res.ok) nut.hidden = true;
+            } catch {
+                ketQua.textContent = "Không gửi được, vui lòng thử lại.";
+            }
+        });
+    </script>
+</body>
+</html>
