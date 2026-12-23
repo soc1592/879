@@ -2,6 +2,8 @@ const ITERATIONS = 100000;
 const SESSION_SECONDS = 7 * 24 * 60 * 60;
 const VERIFY_SECONDS = 24 * 60 * 60;
 const RESET_SECONDS = 30 * 60;
+const MAX_ATTEMPTS = 5;
+const LOCK_SECONDS = 15 * 60;
 const COOKIE = "__Host-session";
 
 const json = (message, status, extra = {}) =>
@@ -121,6 +123,13 @@ const sendVerification = (request, env, userId, username, email) =>
     text: "Bấm vào đây để xác minh tài khoản (hết hạn sau 24 giờ)"
   });
 
+const sendLockNotice = (request, env, user) =>
+  sendMail(env, user.email, `Tài khoản bị tạm khóa - ${user.username}`,
+    `<p>Chào <strong>${user.username}</strong>,</p>
+     <p>Tài khoản của bạn bị tạm khóa 15 phút do nhập sai mật khẩu ${MAX_ATTEMPTS} lần.</p>
+     <p>Nếu không phải bạn, hoặc bạn quên mật khẩu, hãy
+     <a href="${new URL(request.url).origin}/quen-mat-khau">đặt lại mật khẩu</a>.</p>`);
+
 // Đã có liên kết được gửi trong 5 phút gần đây chưa
 const sentRecently = (env, table, userId, ttl) =>
   env.DB.prepare(`SELECT 1 FROM ${table} WHERE user_id = ? AND expires_at > ?`)
@@ -227,7 +236,7 @@ async function resetPassword(request, env) {
   const hash = await hashPassword(newPassword, salt, ITERATIONS);
 
   await env.DB.batch([
-    env.DB.prepare("UPDATE users SET password_hash = ?, salt = ?, iterations = ?, verified = 1 WHERE id = ?")
+    env.DB.prepare("UPDATE users SET password_hash = ?, salt = ?, iterations = ?, verified = 1, failed_attempts = 0, locked_until = 0 WHERE id = ?")
       .bind(toBase64(hash), toBase64(salt), ITERATIONS, row.user_id),
     env.DB.prepare("DELETE FROM sessions WHERE user_id = ?").bind(row.user_id),
     env.DB.prepare("DELETE FROM verifications WHERE user_id = ?").bind(row.user_id)
@@ -235,24 +244,52 @@ async function resetPassword(request, env) {
   return json("Đặt lại mật khẩu thành công!", 200);
 }
 
-async function login(request, env) {
+async function login(request, env, ctx) {
   const { body, error } = await guard(request, env, env.LOGIN_LIMITER);
   if (error) return error;
 
   const account = String(body.account ?? "").trim().toLowerCase();
   const password = String(body.password ?? "");
-  const wrong = () => json("Sai tài khoản hoặc mật khẩu", 401);
+  // Cùng một thông báo cho mọi trường hợp, để không lộ tài khoản có tồn tại hay không
+  const wrong = () => json(
+    `Sai tài khoản hoặc mật khẩu. Nhập sai ${MAX_ATTEMPTS} lần sẽ bị tạm khóa 15 phút.`, 401);
+  const fakeCheck = async () => {
+    await hashPassword(password, new Uint8Array(16), ITERATIONS);
+    return wrong();
+  };
   if (!account || !password || password.length > 128) return wrong();
 
   const user = await env.DB.prepare(
     "SELECT id, username, email, verified, password_hash, salt, iterations FROM users WHERE username = ? OR email = ?"
   ).bind(account, account).first();
+  if (!user) return fakeCheck();
 
-  if (!user) {
-    await hashPassword(password, new Uint8Array(16), ITERATIONS);
+  // Đếm lượt thử trước khi kiểm tra; không trả về dòng nào nghĩa là đang bị khóa
+  const attempt = await env.DB.prepare(
+    "UPDATE users SET failed_attempts = failed_attempts + 1 WHERE id = ? AND locked_until <= ? RETURNING failed_attempts"
+  ).bind(user.id, now()).first();
+  if (!attempt) return fakeCheck();
+
+  const lock = () => env.DB.prepare(
+    "UPDATE users SET failed_attempts = 0, locked_until = ? WHERE id = ?"
+  ).bind(now() + LOCK_SECONDS, user.id).run();
+
+  if (attempt.failed_attempts > MAX_ATTEMPTS) {
+    await lock();
+    return fakeCheck();
+  }
+
+  if (!(await checkPassword(password, user))) {
+    if (attempt.failed_attempts >= MAX_ATTEMPTS) {
+      await lock();
+      ctx.waitUntil(sendLockNotice(request, env, user));
+    }
     return wrong();
   }
-  if (!(await checkPassword(password, user))) return wrong();
+
+  // Đúng mật khẩu thì đếm lại từ đầu
+  await env.DB.prepare("UPDATE users SET failed_attempts = 0, locked_until = 0 WHERE id = ?")
+    .bind(user.id).run();
 
   if (!user.verified) {
     const recent = await sentRecently(env, "verifications", user.id, VERIFY_SECONDS);
@@ -274,100 +311,3 @@ async function login(request, env) {
 }
 
 async function me(request, env) {
-  const user = await currentUser(request, env);
-  return user
-    ? json("OK", 200, { username: user.username })
-    : json("Chưa đăng nhập", 401);
-}
-
-async function logout(request, env) {
-  if (!sameOrigin(request)) return json("Yêu cầu không hợp lệ", 403);
-  const token = getToken(request);
-  if (token)
-    await env.DB.prepare("DELETE FROM sessions WHERE token_hash = ?")
-      .bind(await sha256(token)).run();
-
-  const res = json("Đã đăng xuất", 200);
-  res.headers.set("Set-Cookie", cookie("", 0));
-  return res;
-}
-
-async function deleteAccount(request, env) {
-  if (!sameOrigin(request)) return json("Yêu cầu không hợp lệ", 403);
-  const { success } = await env.LOGIN_LIMITER.limit({ key: clientIp(request) });
-  if (!success) return json("Bạn thử quá nhiều lần, hãy đợi 1 phút", 429);
-
-  const user = await currentUser(request, env);
-  if (!user) return json("Bạn cần đăng nhập trước", 401);
-
-  const body = await readBody(request);
-  const password = String(body?.password ?? "");
-  if (!password || password.length > 128 || !(await checkPassword(password, user)))
-    return json("Mật khẩu không đúng", 403);
-
-  await env.DB.batch([
-    env.DB.prepare("DELETE FROM sessions WHERE user_id = ?").bind(user.id),
-    env.DB.prepare("DELETE FROM verifications WHERE user_id = ?").bind(user.id),
-    env.DB.prepare("DELETE FROM resets WHERE user_id = ?").bind(user.id),
-    env.DB.prepare("DELETE FROM users WHERE id = ?").bind(user.id)
-  ]);
-
-  const res = json("Đã xóa tài khoản", 200);
-  res.headers.set("Set-Cookie", cookie("", 0));
-  return res;
-}
-
-async function changePassword(request, env) {
-  if (!sameOrigin(request)) return json("Yêu cầu không hợp lệ", 403);
-  const { success } = await env.LOGIN_LIMITER.limit({ key: clientIp(request) });
-  if (!success) return json("Bạn thử quá nhiều lần, hãy đợi 1 phút", 429);
-
-  const user = await currentUser(request, env);
-  if (!user) return json("Bạn cần đăng nhập trước", 401);
-
-  const body = await readBody(request);
-  const oldPassword = String(body?.oldPassword ?? "");
-  const newPassword = String(body?.newPassword ?? "");
-  if (newPassword.length < 8 || newPassword.length > 128)
-    return json("Mật khẩu mới phải từ 8 đến 128 ký tự", 400);
-  if (newPassword === oldPassword)
-    return json("Mật khẩu mới phải khác mật khẩu cũ", 400);
-  if (!oldPassword || oldPassword.length > 128 || !(await checkPassword(oldPassword, user)))
-    return json("Mật khẩu cũ không đúng", 403);
-
-  const salt = crypto.getRandomValues(new Uint8Array(16));
-  const hash = await hashPassword(newPassword, salt, ITERATIONS);
-  const token = newToken();
-
-  await env.DB.batch([
-    env.DB.prepare("UPDATE users SET password_hash = ?, salt = ?, iterations = ? WHERE id = ?")
-      .bind(toBase64(hash), toBase64(salt), ITERATIONS, user.id),
-    env.DB.prepare("DELETE FROM sessions WHERE user_id = ?").bind(user.id),
-    env.DB.prepare("DELETE FROM resets WHERE user_id = ?").bind(user.id),
-    env.DB.prepare("INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)")
-      .bind(await sha256(token), user.id, now() + SESSION_SECONDS)
-  ]);
-
-  const res = json("Đổi mật khẩu thành công!", 200);
-  res.headers.set("Set-Cookie", cookie(token, SESSION_SECONDS));
-  return res;
-}
-
-const routes = {
-  "POST /api/dang-ky": register,
-  "POST /api/xac-minh": verifyEmail,
-  "POST /api/quen-mat-khau": forgotPassword,
-  "POST /api/dat-lai-mat-khau": resetPassword,
-  "POST /api/dang-nhap": login,
-  "POST /api/dang-xuat": logout,
-  "POST /api/xoa-tai-khoan": deleteAccount,
-  "POST /api/doi-mat-khau": changePassword,
-  "GET /api/toi": me
-};
-
-export default {
-  async fetch(request, env, ctx) {
-    const handler = routes[`${request.method} ${new URL(request.url).pathname}`];
-    return handler ? handler(request, env, ctx) : new Response("Không tìm thấy", { status: 404 });
-  }
-};
