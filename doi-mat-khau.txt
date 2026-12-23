@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Đổi mật khẩu - Sóc Bay</title>
+    <link rel="stylesheet" href="style.css">
+    <style>
+        form { display: flex; flex-direction: column; gap: 12px; }
+        input, button { font: inherit; padding: 8px 12px; width: 100%; }
+        button { cursor: pointer; border: 0; }
+    </style>
+</head>
+<body>
+    <main>
+        <section class="card">
+            <h2>Đổi mật khẩu</h2>
+            <form id="form">
+                <label>Mật khẩu cũ <input name="oldPassword" type="password" required autocomplete="current-password"></label>
+                <label>Mật khẩu mới <input name="newPassword" type="password" required minlength="8" maxlength="128" autocomplete="new-password"></label>
+                <label>Nhập lại mật khẩu mới <input name="confirmPassword" type="password" required autocomplete="new-password"></label>
+                <button class="button">Đổi mật khẩu</button>
+            </form>
+            <p id="ket-qua"></p>
+            <a href="dang-nhap.html">Quay lại</a>
+        </section>
+    </main>
+    <script>
+        const form = document.getElementById("form");
+        const ketQua = document.getElementById("ket-qua");
+
+        form.addEventListener("submit", async (e) => {
+            e.preventDefault();
+            const data = Object.fromEntries(new FormData(form));
+            if (data.newPassword !== data.confirmPassword) {
+                ketQua.textContent = "Hai lần nhập mật khẩu mới không khớp.";
+                return;
+            }
+            ketQua.textContent = "Đang xử lý...";
+            try {
+                const res = await fetch("/api/doi-mat-khau", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify(data)
+                });
+                ketQua.textContent = (await res.json()).message;
+                if (res.ok) form.reset();
+            } catch {
+                ketQua.textContent = "Không gửi được, vui lòng thử lại.";
+            }
+        });
+    </script>
+</body>
+</html>
