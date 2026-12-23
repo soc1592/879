@@ -27,6 +27,7 @@
     </main>
     <script>
         const form = document.getElementById("form");
+        const nut = form.querySelector("button");
         const ketQua = document.getElementById("ket-qua");
 
         form.addEventListener("submit", async (e) => {
@@ -36,6 +37,7 @@
                 ketQua.textContent = "Hai lần nhập mật khẩu mới không khớp.";
                 return;
             }
+            nut.disabled = true;   // chặn bấm lần nữa khi đang xử lý
             ketQua.textContent = "Đang xử lý...";
             try {
                 const res = await fetch("/api/doi-mat-khau", {
@@ -43,12 +45,12 @@
                     headers: { "Content-Type": "application/json" },
                     body: JSON.stringify(data)
                 });
-                ketQua.textContent = (await res.json()).message;
-                if (res.ok) form.reset();
-            } catch {
-                ketQua.textContent = "Không gửi được, vui lòng thử lại.";
-            }
-        });
-    </script>
-</body>
-</html>
+                const result = await res.json();
+
+                if (!res.ok) {
+                    ketQua.textContent = result.message;
+                    nut.disabled = false;
+                    return;
+                }
+
+                form.reset();
