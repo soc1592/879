@@ -1,3 +1,4 @@
+@import url("https://fonts.googleapis.com/css2?family=Lora:ital,wght@0,400;0,600;1,400&family=Playfair+Display:wght@700&display=swap");
 :root {
     --nen: #f4ead5;
     --giay: #fbf5e6;
@@ -132,4 +133,7 @@ footer {
     padding: 16px;
     background: var(--nau);
     color: var(--giay);
+}
+input, button {
+    font-family: "Lora", serif;
 }
