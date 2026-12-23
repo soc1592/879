@@ -9,6 +9,18 @@ const IP_WINDOW_SECONDS = 24 * 60 * 60;
 const IP_BLOCK_SECONDS = 24 * 60 * 60;
 const COOKIE = "__Host-session";
 
+// Mật khẩu quá phổ biến, không cho dùng (viết chữ thường)
+const COMMON_PASSWORDS = new Set([
+  "12345678", "123456789", "1234567890", "123123123", "987654321", "87654321",
+  "11223344", "12341234", "123454321", "147258369", "1q2w3e4r", "1q2w3e4r5t",
+  "1qaz2wsx", "qwertyui", "qwertyuiop", "qwerty123", "asdfghjkl", "zxcvbnm123",
+  "password", "password1", "password123", "passw0rd", "p@ssw0rd", "abc12345",
+  "abcd1234", "abc123456", "iloveyou", "sunshine", "princess", "football",
+  "baseball", "superman", "trustno1", "welcome1", "admin123", "admin1234",
+  "letmein123", "matkhau1", "matkhau123", "anhyeuem", "anhyeuem123",
+  "emyeuanh", "khongbiet", "123456789a", "a123456789", "aa123456"
+]);
+
 const json = (message, status, extra = {}) =>
   Response.json({ message, ...extra }, { status, headers: { "Cache-Control": "no-store" } });
 const toBase64 = (bytes) => btoa(String.fromCharCode(...new Uint8Array(bytes)));
@@ -47,6 +59,53 @@ async function hashPassword(password, salt, iterations) {
 async function checkPassword(password, user) {
   const hash = await hashPassword(password, fromBase64(user.salt), user.iterations);
   return crypto.subtle.timingSafeEqual(hash, fromBase64(user.password_hash));
+}
+
+// Trả về lý do nếu mật khẩu quá yếu, ngược lại trả về null
+function weakPassword(password, username, email) {
+  const p = password.toLowerCase();
+  if (COMMON_PASSWORDS.has(p) || /^(.)\1*$/.test(p))
+    return "Mật khẩu này quá phổ biến, dễ bị đoán. Hãy chọn mật khẩu khác.";
+  if (p === username || p === email || p === email.split("@")[0])
+    return "Mật khẩu không được trùng tên đăng nhập hoặc email.";
+  return null;
+}
+
+// Kiểm tra mật khẩu, có đếm số lần sai và khóa tài khoản.
+// Đúng thì trả về null, sai hoặc đang khóa thì trả về phản hồi báo lỗi.
+async function verifyWithLock(request, env, ctx, user, password) {
+  const locked = (seconds) => json(
+    `Tài khoản đang tạm khóa. Thử lại sau ${Math.max(1, Math.ceil(seconds / 60))} phút hoặc dùng Quên mật khẩu.`, 423);
+
+  // Đếm lượt thử trước khi kiểm tra; không trả về dòng nào nghĩa là đang bị khóa
+  const attempt = await env.DB.prepare(
+    "UPDATE users SET failed_attempts = failed_attempts + 1 WHERE id = ? AND locked_until <= ? RETURNING failed_attempts"
+  ).bind(user.id, now()).first();
+  if (!attempt) return locked(user.locked_until - now());
+
+  const lock = () => env.DB.prepare(
+    "UPDATE users SET failed_attempts = 0, locked_until = ? WHERE id = ?"
+  ).bind(now() + LOCK_SECONDS, user.id).run();
+
+  if (attempt.failed_attempts > MAX_ATTEMPTS) {
+    await lock();
+    return locked(LOCK_SECONDS);
+  }
+
+  if (!(await checkPassword(password, user))) {
+    const remaining = MAX_ATTEMPTS - attempt.failed_attempts;
+    if (remaining > 0)
+      return json(`Sai mật khẩu. Bạn còn ${remaining} lần thử.`, 401);
+
+    await lock();
+    ctx.waitUntil(sendLockNotice(request, env, user));
+    return locked(LOCK_SECONDS);
+  }
+
+  // Đúng mật khẩu thì đếm lại từ đầu
+  await env.DB.prepare("UPDATE users SET failed_attempts = 0, locked_until = 0 WHERE id = ?")
+    .bind(user.id).run();
+  return null;
 }
 
 async function isHuman(token, ip, env) {
@@ -111,7 +170,7 @@ async function currentUser(request, env) {
   const token = getToken(request);
   if (!token) return null;
   return env.DB.prepare(
-    "SELECT u.id, u.username, u.password_hash, u.salt, u.iterations FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ? AND s.expires_at > ?"
+    "SELECT u.id, u.username, u.email, u.password_hash, u.salt, u.iterations, u.locked_until FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ? AND s.expires_at > ?"
   ).bind(await sha256(token), now()).first();
 }
 
@@ -167,6 +226,13 @@ const sendLockNotice = (request, env, user) =>
      <p>Nếu không phải bạn, hoặc bạn quên mật khẩu, hãy
      <a href="${new URL(request.url).origin}/quen-mat-khau">đặt lại mật khẩu</a>.</p>`);
 
+const sendPasswordNotice = (request, env, user) =>
+  sendMail(env, user.email, `Mật khẩu đã được thay đổi - ${user.username}`,
+    `<p>Chào <strong>${user.username}</strong>,</p>
+     <p>Mật khẩu tài khoản của bạn vừa được thay đổi.</p>
+     <p>Nếu không phải bạn, hãy
+     <a href="${new URL(request.url).origin}/quen-mat-khau">đặt lại mật khẩu ngay</a>.</p>`);
+
 // Đã có liên kết được gửi trong 5 phút gần đây chưa
 const sentRecently = (env, table, userId, ttl) =>
   env.DB.prepare(`SELECT 1 FROM ${table} WHERE user_id = ? AND expires_at > ?`)
@@ -186,6 +252,8 @@ async function register(request, env) {
     return json("Email không hợp lệ", 400);
   if (password.length < 8 || password.length > 128)
     return json("Mật khẩu phải từ 8 đến 128 ký tự", 400);
+  const weak = weakPassword(password, username, email);
+  if (weak) return json(weak, 400);
 
   // Dọn tài khoản quá 24 giờ chưa xác minh
   await env.DB.prepare(
@@ -253,7 +321,7 @@ async function forgotPassword(request, env, ctx) {
   return json("Nếu email này đã đăng ký, bạn sẽ nhận được thư (xem cả mục Spam).", 200);
 }
 
-async function resetPassword(request, env) {
+async function resetPassword(request, env, ctx) {
   if (!sameOrigin(request)) return json("Yêu cầu không hợp lệ", 403);
   const ip = clientIp(request);
   const { success } = await env.LOGIN_LIMITER.limit({ key: ip });
@@ -267,10 +335,20 @@ async function resetPassword(request, env) {
   if (newPassword.length < 8 || newPassword.length > 128)
     return json("Mật khẩu phải từ 8 đến 128 ký tự", 400);
 
+  // Tìm chủ liên kết trước, để mật khẩu yếu bị từ chối mà liên kết vẫn dùng lại được
+  const tokenHash = await sha256(String(body?.token ?? ""));
+  const user = await env.DB.prepare(
+    "SELECT u.username, u.email FROM resets r JOIN users u ON u.id = r.user_id WHERE r.token_hash = ? AND r.expires_at > ?"
+  ).bind(tokenHash, now()).first();
+  if (!user) return json("Liên kết không hợp lệ hoặc đã hết hạn", 400);
+
+  const weak = weakPassword(newPassword, user.username, user.email);
+  if (weak) return json(weak, 400);
+
   // Xóa và lấy token trong một lệnh, nên mỗi liên kết chỉ dùng được một lần
   const row = await env.DB.prepare(
     "DELETE FROM resets WHERE token_hash = ? AND expires_at > ? RETURNING user_id"
-  ).bind(await sha256(String(body?.token ?? "")), now()).first();
+  ).bind(tokenHash, now()).first();
   if (!row) return json("Liên kết không hợp lệ hoặc đã hết hạn", 400);
 
   const salt = crypto.getRandomValues(new Uint8Array(16));
@@ -282,6 +360,7 @@ async function resetPassword(request, env) {
     env.DB.prepare("DELETE FROM sessions WHERE user_id = ?").bind(row.user_id),
     env.DB.prepare("DELETE FROM verifications WHERE user_id = ?").bind(row.user_id)
   ]);
+  ctx.waitUntil(sendPasswordNotice(request, env, user));
   return json("Đặt lại mật khẩu thành công!", 200);
 }
 
@@ -300,37 +379,8 @@ async function attemptLogin(request, env, ctx, body) {
     return wrong();
   }
 
-  const locked = (seconds) => json(
-    `Tài khoản đang tạm khóa. Thử lại sau ${Math.max(1, Math.ceil(seconds / 60))} phút hoặc dùng Quên mật khẩu.`, 423);
-
-  // Đếm lượt thử trước khi kiểm tra; không trả về dòng nào nghĩa là đang bị khóa
-  const attempt = await env.DB.prepare(
-    "UPDATE users SET failed_attempts = failed_attempts + 1 WHERE id = ? AND locked_until <= ? RETURNING failed_attempts"
-  ).bind(user.id, now()).first();
-  if (!attempt) return locked(user.locked_until - now());
-
-  const lock = () => env.DB.prepare(
-    "UPDATE users SET failed_attempts = 0, locked_until = ? WHERE id = ?"
-  ).bind(now() + LOCK_SECONDS, user.id).run();
-
-  if (attempt.failed_attempts > MAX_ATTEMPTS) {
-    await lock();
-    return locked(LOCK_SECONDS);
-  }
-
-  if (!(await checkPassword(password, user))) {
-    const remaining = MAX_ATTEMPTS - attempt.failed_attempts;
-    if (remaining > 0)
-      return json(`Sai mật khẩu. Bạn còn ${remaining} lần thử.`, 401);
-
-    await lock();
-    ctx.waitUntil(sendLockNotice(request, env, user));
-    return locked(LOCK_SECONDS);
-  }
-
-  // Đúng mật khẩu thì đếm lại từ đầu
-  await env.DB.prepare("UPDATE users SET failed_attempts = 0, locked_until = 0 WHERE id = ?")
-    .bind(user.id).run();
+  const failed = await verifyWithLock(request, env, ctx, user, password);
+  if (failed) return failed;
 
   if (!user.verified) {
     const recent = await sentRecently(env, "verifications", user.id, VERIFY_SECONDS);
@@ -381,7 +431,7 @@ async function logout(request, env) {
   return res;
 }
 
-async function deleteAccount(request, env) {
+async function deleteAccount(request, env, ctx) {
   if (!sameOrigin(request)) return json("Yêu cầu không hợp lệ", 403);
   const { success } = await env.LOGIN_LIMITER.limit({ key: clientIp(request) });
   if (!success) return json("Bạn thử quá nhiều lần, hãy đợi 1 phút", 429);
@@ -391,8 +441,10 @@ async function deleteAccount(request, env) {
 
   const body = await readBody(request);
   const password = String(body?.password ?? "");
-  if (!password || password.length > 128 || !(await checkPassword(password, user)))
+  if (!password || password.length > 128)
     return json("Mật khẩu không đúng", 403);
+  const failed = await verifyWithLock(request, env, ctx, user, password);
+  if (failed) return failed;
 
   await env.DB.batch([
     env.DB.prepare("DELETE FROM sessions WHERE user_id = ?").bind(user.id),
@@ -406,7 +458,7 @@ async function deleteAccount(request, env) {
   return res;
 }
 
-async function changePassword(request, env) {
+async function changePassword(request, env, ctx) {
   if (!sameOrigin(request)) return json("Yêu cầu không hợp lệ", 403);
   const { success } = await env.LOGIN_LIMITER.limit({ key: clientIp(request) });
   if (!success) return json("Bạn thử quá nhiều lần, hãy đợi 1 phút", 429);
@@ -421,8 +473,12 @@ async function changePassword(request, env) {
     return json("Mật khẩu mới phải từ 8 đến 128 ký tự", 400);
   if (newPassword === oldPassword)
     return json("Mật khẩu mới phải khác mật khẩu cũ", 400);
-  if (!oldPassword || oldPassword.length > 128 || !(await checkPassword(oldPassword, user)))
+  const weak = weakPassword(newPassword, user.username, user.email);
+  if (weak) return json(weak, 400);
+  if (!oldPassword || oldPassword.length > 128)
     return json("Mật khẩu cũ không đúng", 403);
+  const failed = await verifyWithLock(request, env, ctx, user, oldPassword);
+  if (failed) return failed;
 
   const salt = crypto.getRandomValues(new Uint8Array(16));
   const hash = await hashPassword(newPassword, salt, ITERATIONS);
@@ -437,6 +493,7 @@ async function changePassword(request, env) {
       .bind(await sha256(token), user.id, now() + SESSION_SECONDS)
   ]);
 
+  ctx.waitUntil(sendPasswordNotice(request, env, user));
   const res = json("Đổi mật khẩu thành công!", 200);
   res.headers.set("Set-Cookie", cookie(token, SESSION_SECONDS));
   return res;
