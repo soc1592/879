@@ -10,6 +10,8 @@
         form { display: flex; flex-direction: column; gap: 12px; }
         input, button { font: inherit; padding: 8px 12px; width: 100%; }
         button { cursor: pointer; border: 0; }
+        .lien-ket { display: flex; flex-wrap: wrap; gap: 12px 48px; margin-top: 24px; }
+        .ben-phai { margin-left: auto; }   /* đẩy sang sát bên phải */
         [hidden] { display: none !important; }
     </style>
 </head>
@@ -17,6 +19,7 @@
     <main>
         <section class="card">
             <h2>Tài khoản</h2>
+
             <form id="form">
                 <label>Tên đăng nhập hoặc email <input name="account" required autocomplete="username"></label>
                 <label>Mật khẩu <input name="password" type="password" required autocomplete="current-password"></label>
@@ -24,14 +27,19 @@
                 <button class="button">Đăng nhập</button>
                 <a href="dang-ky.html">Chưa có tài khoản? Đăng ký</a>
             </form>
+
             <div id="da-dang-nhap" hidden>
                 <p>Xin chào, <strong id="ten"></strong>!</p>
                 <button id="dang-xuat" class="button">Đăng xuất</button>
-		<p><a href="xoa-tai-khoan.html">Xóa tài khoản</a></p>
-		<p><a href="doi-mat-khau.html">Đổi mật khẩu</a></p>
             </div>
+
             <p id="ket-qua"></p>
-            <a href="index.html">Về trang chủ</a>
+
+            <div class="lien-ket">
+                <a href="index.html">Về trang chủ</a>
+                <a href="doi-mat-khau.html" class="chi-thanh-vien" hidden>Đổi mật khẩu</a>
+                <a href="xoa-tai-khoan.html" class="chi-thanh-vien ben-phai" hidden>Xóa tài khoản</a>
+            </div>
         </section>
     </main>
     <script>
@@ -42,6 +50,8 @@
         function hienThi(username) {
             form.hidden = Boolean(username);
             box.hidden = !username;
+            document.querySelectorAll(".chi-thanh-vien")
+                .forEach((link) => link.hidden = !username);
             document.getElementById("ten").textContent = username ?? "";
         }
 
