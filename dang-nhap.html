@@ -11,9 +11,9 @@
         input, button { font: inherit; padding: 8px 12px; width: 100%; }
         button { cursor: pointer; border: 0; }
         .lien-ket { display: flex; flex-wrap: wrap; gap: 12px 48px; margin-top: 24px; }
-        .lien-ket { align-items: center; }
-        .lien-ket button { width: auto; margin-left: auto; }
-        .lien-ket button + a { margin-left: -24px; }   /* kéo Xóa tài khoản lại gần nút Đăng xuất */
+        .nut-quan-tri { display: block; text-align: center; }
+        #dang-xuat { margin-left: auto; }
+        #dang-xuat + a { margin-left: -24px; }   /* kéo Xóa tài khoản lại gần Đăng xuất */
         [hidden] { display: none !important; }
     </style>
 </head>
@@ -33,7 +33,7 @@
 
             <div id="da-dang-nhap" hidden>
                 <p>Xin chào, <strong id="ten"></strong>!</p>
-                <a href="quan-tri.html" id="quan-tri" hidden>Quản trị</a>
+                <a href="quan-tri.html" id="quan-tri" class="button nut-quan-tri" hidden>Quản trị</a>
             </div>
 
             <p id="ket-qua"></p>
@@ -41,7 +41,7 @@
             <div class="lien-ket">
                 <a href="index.html">Về trang chủ</a>
                 <a href="doi-mat-khau.html" class="chi-thanh-vien" hidden>Đổi mật khẩu</a>
-                <button id="dang-xuat" class="button chi-thanh-vien" hidden>Đăng xuất</button>
+                <a href="#" id="dang-xuat" class="chi-thanh-vien" hidden>Đăng xuất</a>
                 <a href="xoa-tai-khoan.html" class="chi-thanh-vien" hidden>Xóa tài khoản</a>
             </div>
         </section>
@@ -87,7 +87,8 @@
             window.turnstile?.reset();
         });
 
-        document.getElementById("dang-xuat").addEventListener("click", async () => {
+        document.getElementById("dang-xuat").addEventListener("click", async (e) => {
+            e.preventDefault();   // không nhảy lên đầu trang
             const res = await fetch("/api/dang-xuat", { method: "POST" });
             ketQua.textContent = (await res.json()).message;
             if (res.ok) { hienThi(null); window.turnstile?.reset(); }
