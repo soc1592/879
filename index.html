@@ -8,6 +8,13 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link href="https://fonts.googleapis.com/css2?family=Lora:ital,wght@0,400;0,600;1,400&family=Playfair+Display:wght@700&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="style.css">
+    <script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
+    <style>
+        #form-lien-he { display: flex; flex-direction: column; gap: 12px; margin-bottom: 16px; }
+        #form-lien-he input, #form-lien-he textarea, #form-lien-he button { font: inherit; padding: 8px 12px; width: 100%; }
+        #form-lien-he textarea { resize: vertical; }
+        #form-lien-he button { cursor: pointer; border: 0; }
+    </style>
 </head>
 <body>
     <header>
@@ -28,7 +35,7 @@
     <main>
         <div class="hero">
             <img src="soc.png" alt="Chú sóc đại diện của Sóc Bay">
-            <h1>Xin chào, mình là Sóc Bay and Star !@_@</h1>
+            <h1>Xin chào, mình là Sóc Bay !@_@</h1>
             <p>Bắt đầu từ con số 0, mỗi ngày học thêm một chút !!!.</p>
         </div>
 
@@ -63,13 +70,23 @@
 
         <section id="lien-he" class="card">
             <h2>Liên hệ</h2>
-            <p>Bạn bè và khách hàng có thể gửi thư cho mình:</p>
+            <p>Bạn bè và khách hàng có thể để lại lời nhắn cho mình:</p>
+            <form id="form-lien-he" method="post">
+                <label>Tên của bạn <input name="name" required maxlength="50" autocomplete="name"></label>
+                <label>Email của bạn <input name="email" type="email" required maxlength="254" autocomplete="email"></label>
+                <label>Nội dung <textarea name="message" rows="5" required minlength="10" maxlength="2000"></textarea></label>
+                <div class="cf-turnstile" data-sitekey="0x4AAAAAAG9TdCxqGklPZ2E0"></div>
+                <button class="button">Gửi tin nhắn</button>
+            </form>
+            <p id="ket-qua"></p>
+            <p>Thông tin bạn nhập được xử lý theo <a href="quyen-rieng-tu.html">quyền riêng tư</a>.</p>
+            <p>Hoặc gửi thư trực tiếp:</p>
             <a class="button" href="mailto:879@gmail.com">879@gmail.com</a>
         </section>
     </main>
 
     <footer>
-	<a href="quyen-rieng-tu.html" style="color: inherit">Quyền riêng tư</a>
+        <a href="quyen-rieng-tu.html" style="color: inherit">Quyền riêng tư</a>
         <p>&copy; 2026 Sóc Bay</p>
     </footer>
 <script>
@@ -81,6 +98,29 @@
             }
         })
         .catch(() => {});   // lỗi mạng thì giữ nguyên chữ "Đăng nhập"
+
+    const form = document.getElementById("form-lien-he");
+    const nut = form.querySelector("button");
+    const ketQua = document.getElementById("ket-qua");
+
+    form.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        nut.disabled = true;   // chặn bấm lần nữa khi đang gửi
+        ketQua.textContent = "Đang gửi...";
+        try {
+            const res = await fetch("/api/lien-he", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify(Object.fromEntries(new FormData(form)))
+            });
+            ketQua.textContent = (await res.json()).message;
+            if (res.ok) form.reset();
+        } catch {
+            ketQua.textContent = "Không gửi được, vui lòng thử lại.";
+        }
+        nut.disabled = false;
+        window.turnstile?.reset();
+    });
 </script>
 </body>
 </html>
