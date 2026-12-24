@@ -11,7 +11,9 @@
         input, button { font: inherit; padding: 8px 12px; width: 100%; }
         button { cursor: pointer; border: 0; }
         .lien-ket { display: flex; flex-wrap: wrap; gap: 12px 48px; margin-top: 24px; }
-        .ben-phai { margin-left: auto; }
+        .lien-ket { align-items: center; }
+        .lien-ket button { width: auto; margin-left: auto; }
+        .lien-ket button + a { margin-left: -24px; }   /* kéo Xóa tài khoản lại gần nút Đăng xuất */
         [hidden] { display: none !important; }
     </style>
 </head>
@@ -31,16 +33,16 @@
 
             <div id="da-dang-nhap" hidden>
                 <p>Xin chào, <strong id="ten"></strong>!</p>
-                <button id="dang-xuat" class="button">Đăng xuất</button>
+                <a href="quan-tri.html" id="quan-tri" hidden>Quản trị</a>
             </div>
 
             <p id="ket-qua"></p>
 
             <div class="lien-ket">
                 <a href="index.html">Về trang chủ</a>
-                <a href="quan-tri.html" id="quan-tri" hidden>Quản trị</a>
                 <a href="doi-mat-khau.html" class="chi-thanh-vien" hidden>Đổi mật khẩu</a>
-                <a href="xoa-tai-khoan.html" class="chi-thanh-vien ben-phai" hidden>Xóa tài khoản</a>
+                <button id="dang-xuat" class="button chi-thanh-vien" hidden>Đăng xuất</button>
+                <a href="xoa-tai-khoan.html" class="chi-thanh-vien" hidden>Xóa tài khoản</a>
             </div>
         </section>
     </main>
