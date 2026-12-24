@@ -6,7 +6,7 @@
     <title>Quản trị - Sóc Bay</title>
     <link rel="stylesheet" href="style.css">
     <style>
-        main { max-width: 1000px; }
+        main { max-width: 1100px; }
         .khung-bang { overflow-x: auto; }   /* màn hình hẹp thì vuốt ngang */
         table { width: 100%; border-collapse: collapse; font-size: 0.95rem; }
         th, td { border: 1px solid var(--vang-nau); padding: 8px 10px; text-align: left; white-space: nowrap; }
@@ -70,6 +70,14 @@
                     nut.textContent = u.banned ? "Mở khóa" : "Khóa";
                     nut.addEventListener("click", () => doiKhoa(u, nut));
                     thaoTac.append(nut);
+
+                    if (!u.banned) {
+                        const datLai = document.createElement("button");
+                        datLai.className = "button";
+                        datLai.textContent = "Đặt lại mật khẩu";
+                        datLai.addEventListener("click", () => guiDatLai(u, datLai));
+                        thaoTac.append(" ", datLai);
+                    }
                 }
                 hang.append(
                     o(u.id),
@@ -81,6 +89,23 @@
                 );
                 return hang;
             }));
+        }
+
+        async function guiDatLai(u, nut) {
+            if (!confirm(`Gửi liên kết đặt lại mật khẩu đến ${u.email}?`)) return;
+            nut.disabled = true;
+            ketQua.textContent = "Đang gửi...";
+            try {
+                const res = await fetch("/api/quan-tri/dat-lai", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ id: u.id })
+                });
+                ketQua.textContent = (await res.json()).message;
+            } catch {
+                ketQua.textContent = "Không gửi được, vui lòng thử lại.";
+            }
+            nut.disabled = false;
         }
 
         async function doiKhoa(u, nut) {
