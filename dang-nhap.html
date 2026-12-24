@@ -38,6 +38,7 @@
 
             <div class="lien-ket">
                 <a href="index.html">Về trang chủ</a>
+                <a href="quan-tri.html" id="quan-tri" hidden>Quản trị</a>
                 <a href="doi-mat-khau.html" class="chi-thanh-vien" hidden>Đổi mật khẩu</a>
                 <a href="xoa-tai-khoan.html" class="chi-thanh-vien ben-phai" hidden>Xóa tài khoản</a>
             </div>
@@ -48,7 +49,8 @@
         const box = document.getElementById("da-dang-nhap");
         const ketQua = document.getElementById("ket-qua");
 
-        function hienThi(username) {
+        function hienThi(username, admin) {
+            document.getElementById("quan-tri").hidden = !admin;
             form.hidden = Boolean(username);
             box.hidden = !username;
             document.querySelectorAll(".chi-thanh-vien")
@@ -56,8 +58,14 @@
             document.getElementById("ten").textContent = username ?? "";
         }
 
-        fetch("/api/toi")
-            .then(async (res) => { if (res.ok) hienThi((await res.json()).username); });
+        async function taiTrangThai() {
+            const res = await fetch("/api/toi");
+            if (res.ok) {
+                const data = await res.json();
+                hienThi(data.username, data.admin);
+            }
+        }
+        taiTrangThai();
 
         form.addEventListener("submit", async (e) => {
             e.preventDefault();
@@ -70,7 +78,7 @@
                 });
                 const data = await res.json();
                 ketQua.textContent = data.message;
-                if (res.ok) { form.reset(); hienThi(data.username); }
+                if (res.ok) { form.reset(); hienThi(data.username); await taiTrangThai(); }
             } catch {
                 ketQua.textContent = "Không gửi được, vui lòng thử lại.";
             }

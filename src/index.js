@@ -170,7 +170,7 @@ async function currentUser(request, env) {
   const token = getToken(request);
   if (!token) return null;
   return env.DB.prepare(
-    "SELECT u.id, u.username, u.email, u.password_hash, u.salt, u.iterations, u.locked_until FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ? AND s.expires_at > ?"
+    "SELECT u.id, u.username, u.email, u.password_hash, u.salt, u.iterations, u.locked_until, u.is_admin FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ? AND s.expires_at > ? AND u.banned = 0"
   ).bind(await sha256(token), now()).first();
 }
 
@@ -371,7 +371,7 @@ async function attemptLogin(request, env, ctx, body) {
   if (!account || !password || password.length > 128) return wrong();
 
   const user = await env.DB.prepare(
-    "SELECT id, username, email, verified, password_hash, salt, iterations, locked_until FROM users WHERE username = ? OR email = ?"
+    "SELECT id, username, email, verified, password_hash, salt, iterations, locked_until, banned FROM users WHERE username = ? OR email = ?"
   ).bind(account, account).first();
 
   if (!user) {
@@ -381,6 +381,9 @@ async function attemptLogin(request, env, ctx, body) {
 
   const failed = await verifyWithLock(request, env, ctx, user, password);
   if (failed) return failed;
+
+  // Chỉ báo bị khóa sau khi đã nhập đúng mật khẩu
+  if (user.banned) return json("Tài khoản đã bị quản trị viên khóa", 403);
 
   if (!user.verified) {
     const recent = await sentRecently(env, "verifications", user.id, VERIFY_SECONDS);
@@ -415,7 +418,7 @@ async function login(request, env, ctx) {
 async function me(request, env) {
   const user = await currentUser(request, env);
   return user
-    ? json("OK", 200, { username: user.username })
+    ? json("OK", 200, { username: user.username, admin: user.is_admin === 1 })
     : json("Chưa đăng nhập", 401);
 }
 
@@ -499,6 +502,47 @@ async function changePassword(request, env, ctx) {
   return res;
 }
 
+// Trả về { user } nếu là quản trị viên, ngược lại trả về { error }
+async function requireAdmin(request, env) {
+  const user = await currentUser(request, env);
+  if (!user) return { error: json("Bạn cần đăng nhập trước", 401) };
+  if (user.is_admin !== 1) return { error: json("Bạn không có quyền vào trang này", 403) };
+  return { user };
+}
+
+async function adminListUsers(request, env) {
+  const { error } = await requireAdmin(request, env);
+  if (error) return error;
+
+  const { results } = await env.DB.prepare(
+    "SELECT id, username, email, verified, banned, is_admin, created_at FROM users ORDER BY id DESC LIMIT 200"
+  ).all();
+  return json("OK", 200, { users: results });
+}
+
+async function adminSetBanned(request, env) {
+  if (!sameOrigin(request)) return json("Yêu cầu không hợp lệ", 403);
+  const { error } = await requireAdmin(request, env);
+  if (error) return error;
+
+  const body = await readBody(request);
+  const id = Number(body?.id);
+  const banned = body?.banned === true ? 1 : 0;
+  if (!Number.isInteger(id)) return json("Dữ liệu không hợp lệ", 400);
+
+  // Không cho khóa tài khoản quản trị
+  const row = await env.DB.prepare(
+    "UPDATE users SET banned = ? WHERE id = ? AND is_admin = 0 RETURNING username"
+  ).bind(banned, id).first();
+  if (!row) return json("Không khóa được tài khoản này", 400);
+
+  // Khóa thì đăng xuất người đó ngay
+  if (banned)
+    await env.DB.prepare("DELETE FROM sessions WHERE user_id = ?").bind(id).run();
+
+  return json(`${banned ? "Đã khóa" : "Đã mở khóa"} ${row.username}`, 200);
+}
+
 const routes = {
   "POST /api/dang-ky": register,
   "POST /api/xac-minh": verifyEmail,
@@ -508,7 +552,9 @@ const routes = {
   "POST /api/dang-xuat": logout,
   "POST /api/xoa-tai-khoan": deleteAccount,
   "POST /api/doi-mat-khau": changePassword,
-  "GET /api/toi": me
+  "GET /api/toi": me,
+  "GET /api/quan-tri/tai-khoan": adminListUsers,
+  "POST /api/quan-tri/khoa": adminSetBanned
 };
 
 export default {

@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Quản trị - Sóc Bay</title>
+    <link rel="stylesheet" href="style.css">
+    <style>
+        .tai-khoan { border-bottom: 1px solid var(--vang-nau); padding: 12px 0; overflow-wrap: anywhere; }
+        .tai-khoan p { margin: 0 0 6px; }
+        button { font: inherit; border: 0; cursor: pointer; }
+    </style>
+</head>
+<body>
+    <main>
+        <section class="card">
+            <h2>Quản trị tài khoản</h2>
+            <p id="ket-qua">Đang tải...</p>
+            <div id="danh-sach"></div>
+            <p><a href="dang-nhap.html">Quay lại</a></p>
+        </section>
+    </main>
+    <script>
+        const danhSach = document.getElementById("danh-sach");
+        const ketQua = document.getElementById("ket-qua");
+
+        // Dùng textContent để dữ liệu người dùng không chạy được như mã
+        function dong(chu) {
+            const p = document.createElement("p");
+            p.textContent = chu;
+            return p;
+        }
+
+        async function tai(thongBao) {
+            const res = await fetch("/api/quan-tri/tai-khoan");
+            const data = await res.json();
+            if (!res.ok) { ketQua.textContent = data.message; return; }
+
+            ketQua.textContent = thongBao ?? `Có ${data.users.length} tài khoản (hiện tối đa 200).`;
+            danhSach.replaceChildren(...data.users.map((u) => {
+                const o = document.createElement("div");
+                o.className = "tai-khoan";
+                const trangThai = u.banned ? "Đã khóa" : u.verified ? "Đã xác minh" : "Chưa xác minh";
+                o.append(
+                    dong(`${u.username}${u.is_admin ? " (quản trị)" : ""} - ${u.email}`),
+                    dong(`${trangThai}. Tạo lúc ${u.created_at} (giờ UTC)`)
+                );
+                if (!u.is_admin) {
+                    const nut = document.createElement("button");
+                    nut.className = "button";
+                    nut.textContent = u.banned ? "Mở khóa" : "Khóa";
+                    nut.addEventListener("click", () => doiKhoa(u, nut));
+                    o.append(nut);
+                }
+                return o;
+            }));
+        }
+
+        async function doiKhoa(u, nut) {
+            if (!confirm(`${u.banned ? "Mở khóa" : "Khóa"} tài khoản ${u.username}?`)) return;
+            nut.disabled = true;
+            try {
+                const res = await fetch("/api/quan-tri/khoa", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ id: u.id, banned: !u.banned })
+                });
+                await tai((await res.json()).message);
+            } catch {
+                ketQua.textContent = "Không gửi được, vui lòng thử lại.";
+                nut.disabled = false;
+            }
+        }
+
+        tai().catch(() => { ketQua.textContent = "Không tải được, vui lòng thử lại."; });
+    </script>
+</body>
+</html>
