@@ -6,7 +6,7 @@
     <title>Quản trị - Sóc Bay</title>
     <link rel="stylesheet" href="style.css">
     <style>
-        main { max-width: 1100px; }
+        main { max-width: 1250px; }
         .khung-bang { overflow-x: auto; }   /* màn hình hẹp thì vuốt ngang */
         table { width: 100%; border-collapse: collapse; font-size: 0.95rem; }
         th, td { border: 1px solid var(--vang-nau); padding: 8px 10px; text-align: left; white-space: nowrap; }
@@ -20,15 +20,18 @@
         <section class="card">
             <h2>Quản trị tài khoản</h2>
             <p id="ket-qua">Đang tải...</p>
+            <p><button type="button" id="an-hien" class="button" hidden></button>
+                <button type="button" id="an-hien-xoa" class="button" hidden></button></p>
             <div class="khung-bang">
                 <table>
                     <thead>
                         <tr>
-                            <th>ID</th>
+                            <th>STT</th>
                             <th>Tên đăng nhập</th>
                             <th>Email</th>
                             <th>Trạng thái</th>
                             <th>Ngày tạo</th>
+                            <th>Xóa vĩnh viễn sau</th>
                             <th>Thao tác</th>
                         </tr>
                     </thead>
@@ -53,16 +56,48 @@
         const gioViet = (chu) =>
             new Date(chu.replace(" ", "T") + "Z").toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" });
 
+        const nutAnHien = document.getElementById("an-hien");
+        const nutDaXoa = document.getElementById("an-hien-xoa");
+        let tatCa = [];
+        let hienDaXoa = false;    // mặc định ẩn tài khoản đã xóa
+        let hienDaKhoa = false;   // mặc định ẩn tài khoản đã khóa
+
+        nutAnHien.addEventListener("click", () => {
+            hienDaKhoa = !hienDaKhoa;
+            ve();
+        });
+
+        nutDaXoa.addEventListener("click", () => {
+            hienDaXoa = !hienDaXoa;
+            ve();
+        });
+
         async function tai(thongBao) {
             const res = await fetch("/api/quan-tri/tai-khoan");
             const data = await res.json();
             if (!res.ok) { ketQua.textContent = data.message; return; }
 
             ketQua.textContent = thongBao ?? `Có ${data.users.length} tài khoản (hiện tối đa 200).`;
-            danhSach.replaceChildren(...data.users.map((u) => {
+            tatCa = [...data.users].reverse();   // tài khoản cũ nhất đứng đầu
+            ve();
+        }
+
+        // Vẽ lại bảng; số thứ tự luôn liền nhau 1, 2, 3...
+        function ve() {
+            const soKhoa = tatCa.filter((u) => u.banned && !u.deleted).length;
+            const soXoa = tatCa.filter((u) => u.deleted).length;
+            nutDaXoa.hidden = false;
+            nutDaXoa.textContent = `${hienDaXoa ? "Ẩn" : "Hiện"} tài khoản đã xóa (${soXoa})`;
+            nutAnHien.hidden = false;
+            nutAnHien.textContent = `${hienDaKhoa ? "Ẩn" : "Hiện"} tài khoản đã khóa (${soKhoa})`;
+
+            const canHien = tatCa.filter((u) => u.deleted ? hienDaXoa : hienDaKhoa || !u.banned);
+            danhSach.replaceChildren(...canHien.map((u, i) => {
                 const hang = document.createElement("tr");
                 const thaoTac = document.createElement("td");
-                if (u.is_admin) {
+                if (u.deleted) {
+                    thaoTac.textContent = "—";
+                } else if (u.is_admin) {
                     thaoTac.textContent = "Quản trị";
                 } else {
                     const nut = document.createElement("button");
@@ -80,11 +115,12 @@
                     }
                 }
                 hang.append(
-                    o(u.id),
+                    o(i + 1),
                     o(u.username),
                     o(u.email),
-                    o(u.banned ? "Đã khóa" : u.verified ? "Đã xác minh" : "Chưa xác minh"),
+                    o(u.deleted ? "Đã xóa" : u.banned ? "Đã khóa" : u.verified ? "Đã xác minh" : "Chưa xác minh"),
                     o(gioViet(u.created_at)),
+                    o(u.deleted ? `${u.days_left} ngày` : "—"),
                     thaoTac
                 );
                 return hang;

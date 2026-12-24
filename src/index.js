@@ -8,6 +8,7 @@ const MAX_IP_FAILS = 20;              // sai bao nhiêu lần thì chặn IP
 const IP_WINDOW_SECONDS = 24 * 60 * 60;
 const IP_BLOCK_SECONDS = 24 * 60 * 60;
 const COOKIE = "__Host-session";
+const KEEP_DELETED_SECONDS = 30 * 24 * 60 * 60;   // giữ tài khoản đã xóa 30 ngày
 
 // Mật khẩu quá phổ biến, không cho dùng (viết chữ thường)
 const COMMON_PASSWORDS = new Set([
@@ -170,7 +171,7 @@ async function currentUser(request, env) {
   const token = getToken(request);
   if (!token) return null;
   return env.DB.prepare(
-    "SELECT u.id, u.username, u.email, u.password_hash, u.salt, u.iterations, u.locked_until, u.is_admin FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ? AND s.expires_at > ? AND u.banned = 0"
+    "SELECT u.id, u.username, u.email, u.password_hash, u.salt, u.iterations, u.locked_until, u.is_admin FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ? AND s.expires_at > ? AND u.banned = 0 AND u.deleted_at = 0"
   ).bind(await sha256(token), now()).first();
 }
 
@@ -305,7 +306,7 @@ async function forgotPassword(request, env, ctx) {
   if (error) return error;
 
   const email = String(body.email ?? "").trim().toLowerCase();
-  const user = await env.DB.prepare("SELECT id, username, email FROM users WHERE email = ?")
+  const user = await env.DB.prepare("SELECT id, username, email FROM users WHERE email = ? AND deleted_at = 0")
     .bind(email).first();
 
   if (user && !(await sentRecently(env, "resets", user.id, RESET_SECONDS))) {
@@ -371,7 +372,7 @@ async function attemptLogin(request, env, ctx, body) {
   if (!account || !password || password.length > 128) return wrong();
 
   const user = await env.DB.prepare(
-    "SELECT id, username, email, verified, password_hash, salt, iterations, locked_until, banned FROM users WHERE username = ? OR email = ?"
+    "SELECT id, username, email, verified, password_hash, salt, iterations, locked_until, banned FROM users WHERE (username = ? OR email = ?) AND deleted_at = 0"
   ).bind(account, account).first();
 
   if (!user) {
@@ -453,7 +454,8 @@ async function deleteAccount(request, env, ctx) {
     env.DB.prepare("DELETE FROM sessions WHERE user_id = ?").bind(user.id),
     env.DB.prepare("DELETE FROM verifications WHERE user_id = ?").bind(user.id),
     env.DB.prepare("DELETE FROM resets WHERE user_id = ?").bind(user.id),
-    env.DB.prepare("DELETE FROM users WHERE id = ?").bind(user.id)
+    // Chỉ đánh dấu đã xóa; sau 30 ngày mới xóa vĩnh viễn
+    env.DB.prepare("UPDATE users SET deleted_at = ? WHERE id = ?").bind(now(), user.id)
   ]);
 
   const res = json("Đã xóa tài khoản", 200);
@@ -510,14 +512,27 @@ async function requireAdmin(request, env) {
   return { user };
 }
 
+// Xóa vĩnh viễn những tài khoản đã xóa quá 30 ngày
+const purgeDeleted = (env) =>
+  env.DB.prepare("DELETE FROM users WHERE deleted_at > 0 AND deleted_at <= ?")
+    .bind(now() - KEEP_DELETED_SECONDS).run();
+
 async function adminListUsers(request, env) {
   const { error } = await requireAdmin(request, env);
   if (error) return error;
 
+  await purgeDeleted(env);
   const { results } = await env.DB.prepare(
-    "SELECT id, username, email, verified, banned, is_admin, created_at FROM users ORDER BY id DESC LIMIT 200"
+    "SELECT id, username, email, verified, banned, is_admin, created_at, deleted_at FROM users ORDER BY id DESC LIMIT 200"
   ).all();
-  return json("OK", 200, { users: results });
+  const users = results.map(({ deleted_at, ...u }) => ({
+    ...u,
+    deleted: deleted_at > 0,
+    days_left: deleted_at > 0
+      ? Math.max(1, Math.ceil((deleted_at + KEEP_DELETED_SECONDS - now()) / 86400))
+      : null
+  }));
+  return json("OK", 200, { users });
 }
 
 async function adminSetBanned(request, env) {
@@ -532,7 +547,7 @@ async function adminSetBanned(request, env) {
 
   // Không cho khóa tài khoản quản trị
   const row = await env.DB.prepare(
-    "UPDATE users SET banned = ? WHERE id = ? AND is_admin = 0 RETURNING username"
+    "UPDATE users SET banned = ? WHERE id = ? AND is_admin = 0 AND deleted_at = 0 RETURNING username"
   ).bind(banned, id).first();
   if (!row) return json("Không khóa được tài khoản này", 400);
 
@@ -554,7 +569,7 @@ async function adminSendReset(request, env) {
   if (!Number.isInteger(id)) return json("Dữ liệu không hợp lệ", 400);
 
   const user = await env.DB.prepare(
-    "SELECT id, username, email FROM users WHERE id = ? AND is_admin = 0 AND banned = 0"
+    "SELECT id, username, email FROM users WHERE id = ? AND is_admin = 0 AND banned = 0 AND deleted_at = 0"
   ).bind(id).first();
   if (!user) return json("Không gửi được cho tài khoản này (đang bị khóa hoặc không tồn tại)", 400);
 
@@ -591,5 +606,10 @@ export default {
   async fetch(request, env, ctx) {
     const handler = routes[`${request.method} ${new URL(request.url).pathname}`];
     return handler ? handler(request, env, ctx) : new Response("Không tìm thấy", { status: 404 });
+  },
+
+  // Cloudflare tự gọi mỗi ngày (cấu hình trong wrangler.jsonc)
+  async scheduled(event, env, ctx) {
+    ctx.waitUntil(purgeDeleted(env));
   }
 };
