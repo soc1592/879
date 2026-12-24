@@ -1,4 +1,7 @@
 .git
+.gitignore
+.wrangler
+*.sql
 wrangler.jsonc
 .assetsignore
 CNAME
