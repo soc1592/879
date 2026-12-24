@@ -10,6 +10,7 @@
         form { display: flex; flex-direction: column; gap: 12px; }
         input, button { font: inherit; padding: 8px 12px; width: 100%; }
         button { cursor: pointer; border: 0; }
+        .lien-ket { display: flex; flex-wrap: wrap; gap: 12px 48px; }
     </style>
 </head>
 <body>
@@ -25,7 +26,10 @@
             </form>
 <p>Khi đăng ký, bạn đồng ý với <a href="quyen-rieng-tu.html">cách xử lý dữ liệu</a>.</p>
             <p id="ket-qua"></p>
-            <a href="index.html">Về trang chủ</a>
+            <div class="lien-ket">
+                <a href="index.html">Về trang chủ</a>
+                <a href="dang-nhap.html">Đăng nhập</a>
+            </div>
         </section>
     </main>
     <script>
