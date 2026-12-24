@@ -543,6 +543,35 @@ async function adminSetBanned(request, env) {
   return json(`${banned ? "Đã khóa" : "Đã mở khóa"} ${row.username}`, 200);
 }
 
+// Gửi liên kết đặt lại mật khẩu về email của người dùng; quản trị viên không biết mật khẩu
+async function adminSendReset(request, env) {
+  if (!sameOrigin(request)) return json("Yêu cầu không hợp lệ", 403);
+  const { error } = await requireAdmin(request, env);
+  if (error) return error;
+
+  const body = await readBody(request);
+  const id = Number(body?.id);
+  if (!Number.isInteger(id)) return json("Dữ liệu không hợp lệ", 400);
+
+  const user = await env.DB.prepare(
+    "SELECT id, username, email FROM users WHERE id = ? AND is_admin = 0 AND banned = 0"
+  ).bind(id).first();
+  if (!user) return json("Không gửi được cho tài khoản này (đang bị khóa hoặc không tồn tại)", 400);
+
+  if (await sentRecently(env, "resets", user.id, RESET_SECONDS))
+    return json("Vừa gửi liên kết cho tài khoản này, hãy đợi 5 phút", 429);
+
+  const sent = await sendLink(request, env, {
+    table: "resets", userId: user.id, username: user.username, email: user.email,
+    ttl: RESET_SECONDS, path: "dat-lai-mat-khau",
+    subject: "Đặt lại mật khẩu Sóc Bay",
+    text: "Quản trị viên đã gửi liên kết này. Bấm vào đây để đặt mật khẩu mới (hết hạn sau 30 phút)"
+  });
+  return sent
+    ? json(`Đã gửi liên kết đặt lại đến ${user.email}`, 200)
+    : json("Chưa gửi được email, vui lòng thử lại sau", 502);
+}
+
 const routes = {
   "POST /api/dang-ky": register,
   "POST /api/xac-minh": verifyEmail,
@@ -554,7 +583,8 @@ const routes = {
   "POST /api/doi-mat-khau": changePassword,
   "GET /api/toi": me,
   "GET /api/quan-tri/tai-khoan": adminListUsers,
-  "POST /api/quan-tri/khoa": adminSetBanned
+  "POST /api/quan-tri/khoa": adminSetBanned,
+  "POST /api/quan-tri/dat-lai": adminSendReset
 };
 
 export default {
