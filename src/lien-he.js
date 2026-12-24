@@ -1,6 +1,14 @@
 // Form liên hệ. Mọi yêu cầu khác vẫn do index.js xử lý như cũ.
 import app from "./index.js";
 
+const MAX_MESSAGES = 3;              // mỗi IP gửi tối đa bao nhiêu tin
+const WINDOW_SECONDS = 24 * 60 * 60;  // trong 24 giờ
+
+// Xóa các dòng đếm đã quá 24 giờ
+const cleanLog = (env) =>
+  env.DB.prepare("DELETE FROM contact_log WHERE created_at <= ?")
+    .bind(Math.floor(Date.now() / 1000) - WINDOW_SECONDS).run();
+
 const json = (message, status) =>
   Response.json({ message }, { status, headers: { "Cache-Control": "no-store" } });
 
@@ -58,6 +66,18 @@ async function contact(request, env) {
   ).first();
   if (!admin) return json("Chưa gửi được, vui lòng thử lại sau", 500);
 
+  // Giữ một lượt gửi trước khi gửi thư; không trả về dòng nào nghĩa là đã hết lượt.
+  // Gộp đếm và ghi trong một lệnh để bấm liên tục cũng không vượt được.
+  await cleanLog(env);
+  const time = Math.floor(Date.now() / 1000);
+  const turn = await env.DB.prepare(
+    `INSERT INTO contact_log (ip, created_at)
+     SELECT ?1, ?2 WHERE (SELECT COUNT(*) FROM contact_log WHERE ip = ?1) < ?3
+     RETURNING id`
+  ).bind(ip, time, MAX_MESSAGES).first();
+  if (!turn)
+    return json(`Bạn đã gửi đủ ${MAX_MESSAGES} tin trong 24 giờ, hãy thử lại sau`, 429);
+
   try {
     const res = await fetch(env.MAIL_URL, {
       method: "POST",
@@ -75,6 +95,8 @@ async function contact(request, env) {
     if ((await res.json()).ok !== true) throw new Error("Apps Script từ chối");
   } catch (error) {
     console.log("Gửi liên hệ lỗi:", String(error));
+    // Gửi không được thì trả lại lượt
+    await env.DB.prepare("DELETE FROM contact_log WHERE id = ?").bind(turn.id).run();
     return json("Chưa gửi được, vui lòng thử lại sau", 502);
   }
 
@@ -88,8 +110,9 @@ export default {
     return app.fetch(request, env, ctx);
   },
 
-  // Giữ việc dọn tài khoản đã xóa hằng ngày
+  // Dọn bộ đếm liên hệ, và giữ việc dọn tài khoản đã xóa hằng ngày
   scheduled(event, env, ctx) {
+    ctx.waitUntil(cleanLog(env));
     return app.scheduled(event, env, ctx);
   }
-};
+};  
