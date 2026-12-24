@@ -96,7 +96,11 @@
                 const hang = document.createElement("tr");
                 const thaoTac = document.createElement("td");
                 if (u.deleted) {
-                    thaoTac.textContent = "—";
+                    const khoiPhuc = document.createElement("button");
+                    khoiPhuc.className = "button";
+                    khoiPhuc.textContent = "Khôi phục";
+                    khoiPhuc.addEventListener("click", () => khoiPhucTaiKhoan(u, khoiPhuc));
+                    thaoTac.append(khoiPhuc);
                 } else if (u.is_admin) {
                     thaoTac.textContent = "Quản trị";
                 } else {
@@ -142,6 +146,22 @@
                 ketQua.textContent = "Không gửi được, vui lòng thử lại.";
             }
             nut.disabled = false;
+        }
+
+        async function khoiPhucTaiKhoan(u, nut) {
+            if (!confirm(`Khôi phục tài khoản ${u.username}?`)) return;
+            nut.disabled = true;
+            try {
+                const res = await fetch("/api/quan-tri/khoi-phuc", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ id: u.id })
+                });
+                await tai((await res.json()).message);
+            } catch {
+                ketQua.textContent = "Không gửi được, vui lòng thử lại.";
+                nut.disabled = false;
+            }
         }
 
         async function doiKhoa(u, nut) {

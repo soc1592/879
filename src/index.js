@@ -587,6 +587,24 @@ async function adminSendReset(request, env) {
     : json("Chưa gửi được email, vui lòng thử lại sau", 502);
 }
 
+// Khôi phục tài khoản đã xóa còn trong thời hạn giữ
+async function adminRestore(request, env) {
+  if (!sameOrigin(request)) return json("Yêu cầu không hợp lệ", 403);
+  const { error } = await requireAdmin(request, env);
+  if (error) return error;
+
+  const body = await readBody(request);
+  const id = Number(body?.id);
+  if (!Number.isInteger(id)) return json("Dữ liệu không hợp lệ", 400);
+
+  const row = await env.DB.prepare(
+    "UPDATE users SET deleted_at = 0, failed_attempts = 0, locked_until = 0 WHERE id = ? AND deleted_at > ? RETURNING username"
+  ).bind(id, now() - KEEP_DELETED_SECONDS).first();
+  if (!row) return json("Không khôi phục được (đã quá hạn hoặc chưa bị xóa)", 400);
+
+  return json(`Đã khôi phục ${row.username}`, 200);
+}
+
 const routes = {
   "POST /api/dang-ky": register,
   "POST /api/xac-minh": verifyEmail,
@@ -599,7 +617,8 @@ const routes = {
   "GET /api/toi": me,
   "GET /api/quan-tri/tai-khoan": adminListUsers,
   "POST /api/quan-tri/khoa": adminSetBanned,
-  "POST /api/quan-tri/dat-lai": adminSendReset
+  "POST /api/quan-tri/dat-lai": adminSendReset,
+  "POST /api/quan-tri/khoi-phuc": adminRestore
 };
 
 export default {
