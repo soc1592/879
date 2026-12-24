@@ -17,6 +17,18 @@ const escapeHtml = (text) =>
   text.replace(/[&<>"']/g, (c) =>
     ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
+// Tài khoản đang đăng nhập (đã xác minh email, chưa bị khóa hay xóa), không có thì null
+async function currentUser(request, env) {
+  const token = (request.headers.get("Cookie") ?? "")
+    .match(/(?:^|;\s*)__Host-session=([a-f0-9]{64})/)?.[1];
+  if (!token) return null;
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token));
+  const tokenHash = [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
+  return env.DB.prepare(
+    "SELECT u.username, u.email FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ? AND s.expires_at > ? AND u.verified = 1 AND u.banned = 0 AND u.deleted_at = 0"
+  ).bind(tokenHash, Math.floor(Date.now() / 1000)).first();
+}
+
 async function isHuman(token, ip, env) {
   const res = await fetch("https://challenges.cloudflare.com/turnstile/v0/siteverify", {
     method: "POST",
@@ -27,6 +39,10 @@ async function isHuman(token, ip, env) {
 }
 
 async function contact(request, env) {
+  // Chỉ nhận yêu cầu gửi từ chính trang web này
+  if (request.headers.get("Origin") !== new URL(request.url).origin)
+    return json("Yêu cầu không hợp lệ", 403);
+
   const ip = request.headers.get("CF-Connecting-IP") ?? "unknown";
 
   // Mỗi IP tối đa 5 lần một phút (đếm riêng, không ảnh hưởng đăng ký)
@@ -39,6 +55,9 @@ async function contact(request, env) {
   ).bind(ip, Math.floor(Date.now() / 1000)).first();
   if (blocked) return json("Mạng của bạn đang bị tạm chặn, hãy thử lại sau", 403);
 
+  const user = await currentUser(request, env);
+  if (!user) return json("Bạn cần đăng nhập để gửi lời nhắn", 401);
+
   let body;
   try {
     body = (await request.json()) ?? {};
@@ -47,13 +66,11 @@ async function contact(request, env) {
   }
 
   const name = String(body.name ?? "").replace(/\s+/g, " ").trim();
-  const email = String(body.email ?? "").trim().toLowerCase();
+  const email = user.email;   // lấy từ tài khoản, không lấy từ form
   const message = String(body.message ?? "").replace(/\r\n/g, "\n").trim();
 
   if (name.length < 1 || name.length > 50)
     return json("Tên gồm 1-50 ký tự", 400);
-  if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))
-    return json("Email không hợp lệ", 400);
   if (message.length < 10 || message.length > 2000)
     return json("Nội dung gồm 10-2000 ký tự", 400);
 
@@ -87,6 +104,7 @@ async function contact(request, env) {
         to: admin.email,
         subject: `Liên hệ từ website - ${name}`,
         html: `<p><strong>Tên:</strong> ${escapeHtml(name)}</p>
+          <p><strong>Tài khoản:</strong> ${escapeHtml(user.username)}</p>
           <p><strong>Email người gửi:</strong> ${escapeHtml(email)}</p>
           <p><strong>Nội dung:</strong></p>
           <p>${escapeHtml(message).replace(/\n/g, "<br>")}</p>`
@@ -115,4 +133,4 @@ export default {
     ctx.waitUntil(cleanLog(env));
     return app.scheduled(event, env, ctx);
   }
-};  
+};

@@ -8,8 +8,8 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link href="https://fonts.googleapis.com/css2?family=Lora:ital,wght@0,400;0,600;1,400&family=Playfair+Display:wght@700&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="style.css">
-    <script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
     <style>
+        [hidden] { display: none !important; }
         #form-lien-he { display: flex; flex-direction: column; gap: 12px; margin-bottom: 16px; }
         #form-lien-he input, #form-lien-he textarea, #form-lien-he button { font: inherit; padding: 8px 12px; width: 100%; }
         #form-lien-he textarea { resize: vertical; }
@@ -70,10 +70,17 @@
 
         <section id="lien-he" class="card">
             <h2>Liên hệ</h2>
-            <p>Bạn bè và khách hàng có thể để lại lời nhắn cho mình:</p>
+            <div id="can-dang-nhap">
+                <p>Bạn cần đăng nhập để gửi lời nhắn cho mình.</p>
+                <a class="button" href="dang-nhap.html">Đăng nhập</a>
+                <p><a href="dang-ky.html">Chưa có tài khoản? Đăng ký</a></p>
+            </div>
+
+            <div id="khung-lien-he" hidden>
+            <p>Bạn có thể để lại lời nhắn cho mình:</p>
             <form id="form-lien-he" method="post">
                 <label>Tên của bạn <input name="name" required maxlength="50" autocomplete="name"></label>
-                <label>Email của bạn <input name="email" type="email" required maxlength="254" autocomplete="email"></label>
+                <p>Mình sẽ trả lời qua email của tài khoản bạn đang đăng nhập.</p>
                 <label>Nội dung <textarea name="message" rows="5" required minlength="10" maxlength="2000"></textarea></label>
                 <div class="cf-turnstile" data-sitekey="0x4AAAAAAG9TdCxqGklPZ2E0"></div>
                 <button class="button">Gửi tin nhắn</button>
@@ -82,6 +89,7 @@
             <p>Thông tin bạn nhập được xử lý theo <a href="quyen-rieng-tu.html">quyền riêng tư</a>.</p>
             <p>Hoặc gửi thư trực tiếp:</p>
             <a class="button" href="mailto:879@gmail.com">879@gmail.com</a>
+            </div>
         </section>
     </main>
 
@@ -95,6 +103,16 @@
         .then((data) => {
             if (data) {
                 document.getElementById("tai-khoan").textContent = "Xin chào, " + data.username;
+
+                // Đã đăng nhập thì mở form liên hệ
+                document.getElementById("can-dang-nhap").hidden = true;
+                document.getElementById("khung-lien-he").hidden = false;
+                form.elements["name"].value = data.username;
+
+                // Chỉ nạp Turnstile khi form đã hiện
+                const turnstile = document.createElement("script");
+                turnstile.src = "https://challenges.cloudflare.com/turnstile/v0/api.js";
+                document.head.append(turnstile);
             }
         })
         .catch(() => {});   // lỗi mạng thì giữ nguyên chữ "Đăng nhập"
