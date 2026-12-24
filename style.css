@@ -137,3 +137,49 @@ footer {
 input, button {
     font-family: "Lora", serif;
 }
+
+/* Mục Dự án của tôi */
+.du-an {
+    border-left: 4px solid var(--vang-nau);
+    padding-left: 16px;
+}
+
+.du-an h3 {
+    margin: 0;
+    color: var(--nau);
+}
+
+.cong-nghe {
+    font-size: 0.9rem;
+    font-style: italic;
+}
+
+/* Không để tiêu đề mục bị sát mép trên khi bấm menu */
+section[id] {
+    scroll-margin-top: 16px;
+}
+
+/* Điện thoại */
+@media (max-width: 600px) {
+    header {
+        flex-direction: column;
+        padding: 12px;
+    }
+
+    nav {
+        flex-wrap: wrap;
+        justify-content: center;
+        gap: 8px;
+    }
+
+    nav a {
+        padding: 4px 12px;
+        border: 1px solid var(--vang-nau);
+        border-radius: 4px;
+        font-size: 0.95rem;
+    }
+
+    .card {
+        padding: 20px;
+    }
+}
