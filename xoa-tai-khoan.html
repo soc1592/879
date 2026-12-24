@@ -24,6 +24,7 @@
             <a href="dang-nhap.html">Quay lại</a>
         </section>
     </main>
+    <script src="mat-khau.js"></script>
     <script>
         const form = document.getElementById("form");
         const ketQua = document.getElementById("ket-qua");
@@ -40,7 +41,7 @@
                 ketQua.textContent = (await res.json()).message;
                 if (res.ok) {
     			form.reset();
-    			form.querySelector("button").disabled = true;      // chặn bấm lần nữa
+    			form.querySelector("button.button").disabled = true;      // chặn bấm lần nữa
     			ketQua.textContent = "Đã xóa tài khoản. Đang về trang chủ...";
    			setTimeout(() => location.replace("index.html"), 2000);
 }
