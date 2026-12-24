@@ -6,8 +6,12 @@
     <title>Quản trị - Sóc Bay</title>
     <link rel="stylesheet" href="style.css">
     <style>
-        .tai-khoan { border-bottom: 1px solid var(--vang-nau); padding: 12px 0; overflow-wrap: anywhere; }
-        .tai-khoan p { margin: 0 0 6px; }
+        main { max-width: 1000px; }
+        .khung-bang { overflow-x: auto; }   /* màn hình hẹp thì vuốt ngang */
+        table { width: 100%; border-collapse: collapse; font-size: 0.95rem; }
+        th, td { border: 1px solid var(--vang-nau); padding: 8px 10px; text-align: left; white-space: nowrap; }
+        th { background: var(--nau); color: var(--giay); }
+        tbody tr:nth-child(even) { background: var(--nen); }
         button { font: inherit; border: 0; cursor: pointer; }
     </style>
 </head>
@@ -16,7 +20,21 @@
         <section class="card">
             <h2>Quản trị tài khoản</h2>
             <p id="ket-qua">Đang tải...</p>
-            <div id="danh-sach"></div>
+            <div class="khung-bang">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>ID</th>
+                            <th>Tên đăng nhập</th>
+                            <th>Email</th>
+                            <th>Trạng thái</th>
+                            <th>Ngày tạo</th>
+                            <th>Thao tác</th>
+                        </tr>
+                    </thead>
+                    <tbody id="danh-sach"></tbody>
+                </table>
+            </div>
             <p><a href="dang-nhap.html">Quay lại</a></p>
         </section>
     </main>
@@ -25,11 +43,15 @@
         const ketQua = document.getElementById("ket-qua");
 
         // Dùng textContent để dữ liệu người dùng không chạy được như mã
-        function dong(chu) {
-            const p = document.createElement("p");
-            p.textContent = chu;
-            return p;
+        function o(chu) {
+            const td = document.createElement("td");
+            td.textContent = chu;
+            return td;
         }
+
+        // Database lưu giờ UTC, đổi sang giờ Việt Nam
+        const gioViet = (chu) =>
+            new Date(chu.replace(" ", "T") + "Z").toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" });
 
         async function tai(thongBao) {
             const res = await fetch("/api/quan-tri/tai-khoan");
@@ -38,21 +60,26 @@
 
             ketQua.textContent = thongBao ?? `Có ${data.users.length} tài khoản (hiện tối đa 200).`;
             danhSach.replaceChildren(...data.users.map((u) => {
-                const o = document.createElement("div");
-                o.className = "tai-khoan";
-                const trangThai = u.banned ? "Đã khóa" : u.verified ? "Đã xác minh" : "Chưa xác minh";
-                o.append(
-                    dong(`${u.username}${u.is_admin ? " (quản trị)" : ""} - ${u.email}`),
-                    dong(`${trangThai}. Tạo lúc ${u.created_at} (giờ UTC)`)
-                );
-                if (!u.is_admin) {
+                const hang = document.createElement("tr");
+                const thaoTac = document.createElement("td");
+                if (u.is_admin) {
+                    thaoTac.textContent = "Quản trị";
+                } else {
                     const nut = document.createElement("button");
                     nut.className = "button";
                     nut.textContent = u.banned ? "Mở khóa" : "Khóa";
                     nut.addEventListener("click", () => doiKhoa(u, nut));
-                    o.append(nut);
+                    thaoTac.append(nut);
                 }
-                return o;
+                hang.append(
+                    o(u.id),
+                    o(u.username),
+                    o(u.email),
+                    o(u.banned ? "Đã khóa" : u.verified ? "Đã xác minh" : "Chưa xác minh"),
+                    o(gioViet(u.created_at)),
+                    thaoTac
+                );
+                return hang;
             }));
         }
 
