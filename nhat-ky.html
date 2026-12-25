@@ -19,7 +19,6 @@
         .luot { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; margin-bottom: 8px; }
         .binh-luan { margin: 8px 0; padding: 8px 12px; background: var(--nen); border-radius: 4px; }
         .binh-luan p { margin: 0; }
-        .nhan-nau { padding: 8px 20px; background: var(--nau); color: var(--giay); border-radius: 4px; }
         .nut-chu { background: none; padding: 0; color: var(--vang-nau); text-decoration: underline; }
         .nut-chu[aria-pressed="true"] { color: var(--nau); font-weight: 600; }
         .hang-nut { display: flex; flex-wrap: wrap; gap: 16px; }
@@ -56,6 +55,7 @@
         const banNhap = new Map();   // chữ đang gõ dở
         let dangTraLoi = null;       // id bình luận đang mở ô trả lời
         let tenToi = null;           // tên tài khoản đang đăng nhập
+        const dangMoBL = new Set();  // id các bài đang mở bình luận (mặc định ẩn hết)
 
         const ngayViet = (giay) => new Date(giay * 1000)
             .toLocaleDateString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" });
@@ -141,22 +141,34 @@
             const nutThich = nutBam(`♥ ${bai.liked ? "Đã thích" : "Thích"} (${bai.likes})`,
                 () => phanHoi("/api/nhat-ky/thich", { id: bai.id, liked: !bai.liked }, nutThich));
             nutThich.setAttribute("aria-pressed", Boolean(bai.liked));
-            luot.append(nutThich, the("span", `${bai.comment_count} bình luận`, "nhan-nau"));
+
+            // Bấm "n bình luận" để mở hoặc ẩn
+            const khungBL = document.createElement("div");
+            khungBL.hidden = !dangMoBL.has(bai.id);
+            const nutBL = nutBam(`${bai.comment_count} bình luận`, () => {
+                khungBL.hidden = !khungBL.hidden;
+                if (khungBL.hidden) dangMoBL.delete(bai.id);
+                else dangMoBL.add(bai.id);
+                nutBL.setAttribute("aria-expanded", !khungBL.hidden);
+            });
+            nutBL.setAttribute("aria-expanded", !khungBL.hidden);
+            luot.append(nutThich, nutBL);
+            phan.append(khungBL);
 
             for (const bl of bai.comments) {
-                phan.append(veBinhLuan(bai, bl, bl.id));
+                khungBL.append(veBinhLuan(bai, bl, bl.id));
                 for (const tl of bl.replies) {
                     const o = veBinhLuan(bai, tl, bl.id);
                     o.classList.add("tra-loi");
-                    phan.append(o);
+                    khungBL.append(o);
                 }
                 if (dangTraLoi === bl.id) {
                     const o = veO(bai, bl.id);
                     o.classList.add("tra-loi");
-                    phan.append(o);
+                    khungBL.append(o);
                 }
             }
-            phan.append(veO(bai, 0));
+            khungBL.append(veO(bai, 0));
             return phan;
         }
 
