@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Nhật ký học tập - Sóc Bay</title>
+    <link rel="icon" href="soc.png">
+    <link rel="stylesheet" href="style.css">
+    <style>
+        [hidden] { display: none !important; }
+        form { display: flex; flex-direction: column; gap: 12px; }
+        input, textarea, button { font: inherit; padding: 8px 12px; }
+        input, textarea { width: 100%; }
+        textarea { resize: vertical; }
+        button { cursor: pointer; border: 0; }
+        h3 { margin-bottom: 0; color: var(--nau); overflow-wrap: anywhere; }
+        .ngay { margin: 0; font-size: 0.9rem; font-style: italic; }
+        .noi-dung { white-space: pre-wrap; overflow-wrap: anywhere; }   /* giữ xuống dòng */
+        article { border-left: 4px solid var(--vang-nau); padding-left: 16px; margin-bottom: 24px; }
+    </style>
+</head>
+<body>
+    <main>
+        <section class="card" id="khung-viet" hidden>
+            <h2 id="tieu-de-form">Viết bài mới</h2>
+            <form id="form">
+                <label>Tiêu đề <input name="title" required maxlength="100"></label>
+                <label>Nội dung <textarea name="content" rows="8" required maxlength="5000"></textarea></label>
+                <button class="button" id="nut-luu">Đăng bài</button>
+                <button type="button" class="button" id="huy" hidden>Hủy sửa</button>
+            </form>
+        </section>
+
+        <section class="card">
+            <h2>Nhật ký học tập</h2>
+            <p id="ket-qua">Đang tải...</p>
+            <div id="danh-sach"></div>
+            <a href="index.html">Về trang chủ</a>
+        </section>
+    </main>
+    <script>
+        const form = document.getElementById("form");
+        const ketQua = document.getElementById("ket-qua");
+        const danhSach = document.getElementById("danh-sach");
+        const nutLuu = document.getElementById("nut-luu");
+        const nutHuy = document.getElementById("huy");
+        let dangSua = null;   // id của bài đang sửa, null là viết bài mới
+
+        // Dùng textContent để chữ trong bài không chạy được như mã
+        function the(ten, chu, lop) {
+            const e = document.createElement(ten);
+            e.textContent = chu;
+            if (lop) e.className = lop;
+            return e;
+        }
+
+        function nutBam(chu, viec) {
+            const nut = the("button", chu, "button");
+            nut.type = "button";
+            nut.addEventListener("click", viec);
+            return nut;
+        }
+
+        function veBaiMoi() {
+            dangSua = null;
+            form.reset();
+            document.getElementById("tieu-de-form").textContent = "Viết bài mới";
+            nutLuu.textContent = "Đăng bài";
+            nutHuy.hidden = true;
+        }
+
+        function sua(bai) {
+            dangSua = bai.id;
+            form.elements["title"].value = bai.title;
+            form.elements["content"].value = bai.content;
+            document.getElementById("tieu-de-form").textContent = "Sửa bài";
+            nutLuu.textContent = "Lưu thay đổi";
+            nutHuy.hidden = false;
+            document.getElementById("khung-viet").scrollIntoView();
+        }
+
+        async function tai(thongBao) {
+            const res = await fetch("/api/nhat-ky");
+            const data = await res.json();
+            if (!res.ok) { ketQua.textContent = data.message; return; }
+
+            document.getElementById("khung-viet").hidden = !data.admin;
+            ketQua.textContent = thongBao ?? (data.posts.length ? "" : "Chưa có bài nào.");
+            danhSach.replaceChildren(...data.posts.map((bai) => {
+                const khung = document.createElement("article");
+                const ngay = new Date(bai.created_at * 1000)
+                    .toLocaleDateString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" });
+                khung.append(the("h3", bai.title), the("p", ngay, "ngay"), the("p", bai.content, "noi-dung"));
+                if (data.admin)
+                    khung.append(nutBam("Sửa", () => sua(bai)), " ", nutBam("Xóa", () => xoa(bai)));
+                return khung;
+            }));
+        }
+
+        async function gui(duongDan, duLieu) {
+            const res = await fetch(duongDan, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify(duLieu)
+            });
+            return { ok: res.ok, message: (await res.json()).message };
+        }
+
+        async function xoa(bai) {
+            if (!confirm(`Xóa bài "${bai.title}"? Không khôi phục được.`)) return;
+            try {
+                const kq = await gui("/api/nhat-ky/xoa", { id: bai.id });
+                if (kq.ok && dangSua === bai.id) veBaiMoi();
+                await tai(kq.message);
+            } catch {
+                ketQua.textContent = "Không gửi được, vui lòng thử lại.";
+            }
+        }
+
+        form.addEventListener("submit", async (e) => {
+            e.preventDefault();
+            nutLuu.disabled = true;   // chặn bấm lần nữa khi đang gửi
+            try {
+                const kq = await gui("/api/nhat-ky", { id: dangSua, ...Object.fromEntries(new FormData(form)) });
+                if (kq.ok) { veBaiMoi(); await tai(kq.message); }
+                else alert(kq.message);
+            } catch {
+                alert("Không gửi được, vui lòng thử lại.");
+            }
+            nutLuu.disabled = false;
+        });
+
+        nutHuy.addEventListener("click", veBaiMoi);
+
+        tai().catch(() => { ketQua.textContent = "Không tải được, vui lòng thử lại."; });
+    </script>
+</body>
+</html>
