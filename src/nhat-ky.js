@@ -30,23 +30,30 @@ async function listPosts(request, env) {
   const { results: posts } = await env.DB.prepare(
     `SELECT p.id, p.title, p.content, p.created_at,
        (SELECT COUNT(*) FROM likes x ${active} WHERE x.post_id = p.id) AS likes,
-       (SELECT COUNT(*) FROM comments x ${active} WHERE x.post_id = p.id) AS comment_count,
+       (SELECT COUNT(*) FROM comments x ${active} WHERE x.post_id = p.id
+         AND (x.parent_id = 0 OR x.parent_id IN (SELECT x.id FROM comments x ${active}))) AS comment_count,
        EXISTS (SELECT 1 FROM likes WHERE post_id = p.id AND user_id = ?) AS liked
      FROM posts p ORDER BY p.id DESC LIMIT 100`
   ).bind(user?.id ?? 0).all();
 
   if (user) {
     const { results: comments } = await env.DB.prepare(
-      `SELECT x.id, x.post_id, x.user_id, x.content, x.created_at, u.username
+      `SELECT x.id, x.post_id, x.parent_id, x.user_id, x.content, x.created_at, u.username,
+         (SELECT COUNT(*) FROM comment_likes l JOIN users lu ON lu.id = l.user_id
+           AND lu.banned = 0 AND lu.deleted_at = 0 WHERE l.comment_id = x.id) AS likes,
+         EXISTS (SELECT 1 FROM comment_likes WHERE comment_id = x.id AND user_id = ?) AS liked
        FROM comments x ${active}
        WHERE x.post_id IN (SELECT id FROM posts ORDER BY id DESC LIMIT 100)
        ORDER BY x.id`
-    ).all();
+    ).bind(user.id).all();
+
+    const view = ({ post_id, parent_id, user_id, ...c }) =>
+      ({ ...c, can_delete: user_id === user.id || user.is_admin === 1 });
+    // Bình luận gốc, mỗi bình luận kèm các câu trả lời của nó
     for (const post of posts)
       post.comments = comments
-        .filter((c) => c.post_id === post.id)
-        .map(({ post_id, user_id, ...c }) =>
-          ({ ...c, can_delete: user_id === user.id || user.is_admin === 1 }));
+        .filter((c) => c.post_id === post.id && c.parent_id === 0)
+        .map((c) => ({ ...view(c), replies: comments.filter((r) => r.parent_id === c.id).map(view) }));
   }
 
   return json("OK", 200, { posts, admin: user?.is_admin === 1, loggedIn: Boolean(user) });
@@ -111,8 +118,17 @@ async function addComment(request, env) {
   const post = await findPost(env, body.id);
   if (!post) return json("Không tìm thấy bài này", 404);
 
-  await env.DB.prepare("INSERT INTO comments (post_id, user_id, content, created_at) VALUES (?, ?, ?, ?)")
-    .bind(post.id, user.id, content, Math.floor(Date.now() / 1000)).run();
+  // Có parent là trả lời một bình luận. Trả lời của trả lời vẫn gom về bình luận gốc
+  let parentId = 0;
+  if (body.parent) {
+    const parent = await env.DB.prepare("SELECT id, parent_id FROM comments WHERE id = ? AND post_id = ?")
+      .bind(Number(body.parent), post.id).first();
+    if (!parent) return json("Bình luận này không còn nữa", 404);
+    parentId = parent.parent_id || parent.id;
+  }
+
+  await env.DB.prepare("INSERT INTO comments (post_id, parent_id, user_id, content, created_at) VALUES (?, ?, ?, ?, ?)")
+    .bind(post.id, parentId, user.id, content, Math.floor(Date.now() / 1000)).run();
   return json("Đã gửi bình luận", 201);
 }
 
@@ -122,9 +138,31 @@ async function deleteComment(request, env) {
   if (error) return error;
 
   const row = await env.DB.prepare(
-    "DELETE FROM comments WHERE id = ? AND (user_id = ? OR ? = 1) RETURNING id"
+    "SELECT id FROM comments WHERE id = ? AND (user_id = ? OR ? = 1)"
   ).bind(Number(body.id), user.id, user.is_admin).first();
-  return row ? json("Đã xóa bình luận", 200) : json("Không xóa được bình luận này", 404);
+  if (!row) return json("Không xóa được bình luận này", 404);
+
+  // Xóa bình luận thì xóa luôn các trả lời và lượt thích của chúng
+  await env.DB.batch([
+    env.DB.prepare("DELETE FROM comment_likes WHERE comment_id IN (SELECT id FROM comments WHERE id = ? OR parent_id = ?)")
+      .bind(row.id, row.id),
+    env.DB.prepare("DELETE FROM comments WHERE id = ? OR parent_id = ?").bind(row.id, row.id)
+  ]);
+  return json("Đã xóa bình luận", 200);
+}
+
+async function likeComment(request, env) {
+  const { user, body, error } = await memberBody(request, env);
+  if (error) return error;
+  const comment = await env.DB.prepare("SELECT id FROM comments WHERE id = ?")
+    .bind(Number(body.id)).first();
+  if (!comment) return json("Bình luận này không còn nữa", 404);
+
+  await env.DB.prepare(body.liked === true
+    ? "INSERT OR IGNORE INTO comment_likes (comment_id, user_id) VALUES (?, ?)"
+    : "DELETE FROM comment_likes WHERE comment_id = ? AND user_id = ?"
+  ).bind(comment.id, user.id).run();
+  return json("OK", 200);
 }
 
 // Không có id thì đăng bài mới, có id thì sửa bài đó
@@ -161,6 +199,7 @@ async function deletePost(request, env) {
   if (row)
     await env.DB.batch([
       env.DB.prepare("DELETE FROM likes WHERE post_id = ?").bind(row.id),
+      env.DB.prepare("DELETE FROM comment_likes WHERE comment_id IN (SELECT id FROM comments WHERE post_id = ?)").bind(row.id),
       env.DB.prepare("DELETE FROM comments WHERE post_id = ?").bind(row.id)
     ]);
   return row ? json("Đã xóa bài", 200) : json("Không tìm thấy bài này", 404);
@@ -172,7 +211,8 @@ const routes = {
   "POST /api/nhat-ky/xoa": deletePost,
   "POST /api/nhat-ky/thich": likePost,
   "POST /api/nhat-ky/binh-luan": addComment,
-  "POST /api/nhat-ky/binh-luan/xoa": deleteComment
+  "POST /api/nhat-ky/binh-luan/xoa": deleteComment,
+  "POST /api/nhat-ky/binh-luan/thich": likeComment
 };
 
 // Xóa vĩnh viễn lượt thích, bình luận của tài khoản đã bị xóa quá 30 ngày
@@ -181,7 +221,11 @@ function cleanOrphans(env) {
   const limit = Math.floor(Date.now() / 1000) - KEEP_DELETED_SECONDS;
   return env.DB.batch([
     env.DB.prepare(`DELETE FROM likes WHERE ${gone}`).bind(limit),
-    env.DB.prepare(`DELETE FROM comments WHERE ${gone}`).bind(limit)
+    env.DB.prepare(`DELETE FROM comments WHERE ${gone}`).bind(limit),
+    // Trả lời mất bình luận gốc, lượt thích mất bình luận
+    env.DB.prepare("DELETE FROM comments WHERE parent_id > 0 AND parent_id NOT IN (SELECT id FROM comments)"),
+    env.DB.prepare(`DELETE FROM comment_likes WHERE ${gone}`).bind(limit),
+    env.DB.prepare("DELETE FROM comment_likes WHERE comment_id NOT IN (SELECT id FROM comments)")
   ]);
 }
 
