@@ -16,6 +16,10 @@
         h3 { margin-bottom: 0; color: var(--nau); overflow-wrap: anywhere; }
         .ngay { margin: 0; font-size: 0.9rem; font-style: italic; }
         .noi-dung { white-space: pre-wrap; overflow-wrap: anywhere; }   /* giữ xuống dòng */
+        .luot { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; margin-bottom: 8px; }
+        .binh-luan { margin: 8px 0; padding: 8px 12px; background: var(--nen); border-radius: 4px; }
+        .binh-luan p { margin: 0; }
+        .xoa-bl { background: none; padding: 0; color: var(--vang-nau); text-decoration: underline; }
         article { border-left: 4px solid var(--vang-nau); padding-left: 16px; margin-bottom: 24px; }
     </style>
 </head>
@@ -45,6 +49,10 @@
         const nutLuu = document.getElementById("nut-luu");
         const nutHuy = document.getElementById("huy");
         let dangSua = null;   // id của bài đang sửa, null là viết bài mới
+        const banNhap = new Map();   // bình luận đang gõ dở, theo id bài
+
+        const ngayViet = (giay) => new Date(giay * 1000)
+            .toLocaleDateString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" });
 
         // Dùng textContent để chữ trong bài không chạy được như mã
         function the(ten, chu, lop) {
@@ -88,11 +96,10 @@
             ketQua.textContent = thongBao ?? (data.posts.length ? "" : "Chưa có bài nào.");
             danhSach.replaceChildren(...data.posts.map((bai) => {
                 const khung = document.createElement("article");
-                const ngay = new Date(bai.created_at * 1000)
-                    .toLocaleDateString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" });
-                khung.append(the("h3", bai.title), the("p", ngay, "ngay"), the("p", bai.content, "noi-dung"));
+                khung.append(the("h3", bai.title), the("p", ngayViet(bai.created_at), "ngay"), the("p", bai.content, "noi-dung"));
                 if (data.admin)
                     khung.append(nutBam("Sửa", () => sua(bai)), " ", nutBam("Xóa", () => xoa(bai)));
+                khung.append(vePhanHoi(bai, data.loggedIn));
                 return khung;
             }));
         }
@@ -104,6 +111,84 @@
                 body: JSON.stringify(duLieu)
             });
             return { ok: res.ok, message: (await res.json()).message };
+        }
+
+        // Phần thích và bình luận dưới mỗi bài
+        function vePhanHoi(bai, daDangNhap) {
+            const phan = document.createElement("div");
+            const luot = the("div", "", "luot");
+            phan.append(luot);
+
+            // Khách chỉ thấy số lượng
+            if (!daDangNhap) {
+                const link = the("a", "Đăng nhập để thích và bình luận");
+                link.href = "dang-nhap.html";
+                luot.append(
+                    the("span", `♥ ${bai.likes} lượt thích`),
+                    the("span", `${bai.comment_count} bình luận`),
+                    link
+                );
+                return phan;
+            }
+
+            const nutThich = nutBam(`♥ ${bai.liked ? "Đã thích" : "Thích"} (${bai.likes})`,
+                () => phanHoi("/api/nhat-ky/thich", { id: bai.id, liked: !bai.liked }, nutThich));
+            nutThich.setAttribute("aria-pressed", Boolean(bai.liked));
+            luot.append(nutThich, the("span", `${bai.comment_count} bình luận`));
+
+            for (const bl of bai.comments) {
+                const o = the("div", "", "binh-luan");
+                o.append(
+                    the("p", `${bl.username} · ${ngayViet(bl.created_at)}`, "ngay"),
+                    the("p", bl.content, "noi-dung")
+                );
+                if (bl.can_delete) {
+                    const nut = nutBam("Xóa bình luận", () => {
+                        if (confirm("Xóa bình luận này?"))
+                            phanHoi("/api/nhat-ky/binh-luan/xoa", { id: bl.id }, nut);
+                    });
+                    nut.className = "xoa-bl";
+                    o.append(nut);
+                }
+                phan.append(o);
+            }
+
+            const formBL = document.createElement("form");
+            const oNhap = document.createElement("textarea");
+            oNhap.rows = 2;
+            oNhap.required = true;
+            oNhap.maxLength = 1000;
+            oNhap.placeholder = "Viết bình luận...";
+            oNhap.setAttribute("aria-label", "Bình luận");
+            oNhap.value = banNhap.get(bai.id) ?? "";
+            oNhap.addEventListener("input", () => banNhap.set(bai.id, oNhap.value));
+            const nutGui = the("button", "Gửi bình luận", "button");
+            formBL.append(oNhap, nutGui);
+            formBL.addEventListener("submit", async (e) => {
+                e.preventDefault();
+                const noiDung = oNhap.value;
+                banNhap.delete(bai.id);
+                if (!(await phanHoi("/api/nhat-ky/binh-luan", { id: bai.id, content: noiDung }, nutGui)))
+                    banNhap.set(bai.id, noiDung);   // gửi lỗi thì giữ lại chữ đã gõ
+            });
+            phan.append(formBL);
+            return phan;
+        }
+
+        // Gửi thích hoặc bình luận rồi vẽ lại danh sách
+        async function phanHoi(duongDan, duLieu, nut) {
+            nut.disabled = true;
+            try {
+                const kq = await gui(duongDan, duLieu);
+                if (!kq.ok) alert(kq.message);
+                else await tai();
+                nut.disabled = false;
+                return kq.ok;
+            } catch {
+                alert("Không gửi được, vui lòng thử lại.");
+                nut.disabled = false;
+                return false;
+            }
         }
 
         async function xoa(bai) {
