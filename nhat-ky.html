@@ -55,6 +55,7 @@
         let dangSua = null;   // id của bài đang sửa, null là viết bài mới
         const banNhap = new Map();   // chữ đang gõ dở
         let dangTraLoi = null;       // id bình luận đang mở ô trả lời
+        let tenToi = null;           // tên tài khoản đang đăng nhập
 
         const ngayViet = (giay) => new Date(giay * 1000)
             .toLocaleDateString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" });
@@ -97,6 +98,7 @@
             const data = await res.json();
             if (!res.ok) { ketQua.textContent = data.message; return; }
 
+            tenToi = data.loggedIn ? (await (await fetch("/api/toi")).json()).username : null;
             document.getElementById("khung-viet").hidden = !data.admin;
             ketQua.textContent = thongBao ?? (data.posts.length ? "" : "Chưa có bài nào.");
             danhSach.replaceChildren(...data.posts.map((bai) => {
@@ -163,7 +165,7 @@
             const o = the("div", "", "binh-luan");
             const hang = the("div", "", "hang-nut");
             o.append(
-                the("p", `${bl.username} · ${ngayViet(bl.created_at)}`, "ngay"),
+                the("p", `${bl.username}${bl.username === tenToi ? " (Me)" : ""} · ${ngayViet(bl.created_at)}`, "ngay"),
                 the("p", bl.content, "noi-dung"),
                 hang
             );
