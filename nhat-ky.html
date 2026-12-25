@@ -19,6 +19,7 @@
         .luot { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; margin-bottom: 8px; }
         .binh-luan { margin: 8px 0; padding: 8px 12px; background: var(--nen); border-radius: 4px; }
         .binh-luan p { margin: 0; }
+        .nhan-nau { padding: 8px 20px; background: var(--nau); color: var(--giay); border-radius: 4px; }
         .xoa-bl { background: none; padding: 0; color: var(--vang-nau); text-decoration: underline; }
         article { border-left: 4px solid var(--vang-nau); padding-left: 16px; margin-bottom: 24px; }
     </style>
@@ -134,7 +135,7 @@
             const nutThich = nutBam(`♥ ${bai.liked ? "Đã thích" : "Thích"} (${bai.likes})`,
                 () => phanHoi("/api/nhat-ky/thich", { id: bai.id, liked: !bai.liked }, nutThich));
             nutThich.setAttribute("aria-pressed", Boolean(bai.liked));
-            luot.append(nutThich, the("span", `${bai.comment_count} bình luận`));
+            luot.append(nutThich, the("span", `${bai.comment_count} bình luận`, "nhan-nau"));
 
             for (const bl of bai.comments) {
                 const o = the("div", "", "binh-luan");
